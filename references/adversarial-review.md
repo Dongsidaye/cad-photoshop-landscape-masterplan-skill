@@ -1,0 +1,113 @@
+# Adversarial Review
+
+## 1. Internal selection leakage
+
+- Trigger: an open CAD boundary joins two internal regions but the merged selection does not touch the page edge.
+- Worst result: hardscape receives green or water styling while passing the automatic edge guard.
+- Exploit/path: a one-pixel gap in an antialiased boundary is enough.
+- Mitigation: inspect helper/base overlays at 100%, commit small passes, and repair the DWG before accepting merged regions.
+
+## 2. PDF Optional Content compatibility
+
+- Trigger: a PDF importer ignores OCG default visibility or flattens all CAD layers.
+- Worst result: helper PDFs contain unrelated lines and Magic Wand selects the wrong region despite identical page boxes.
+- Exploit/path: opening semantic PDFs in a renderer that does not honor `OCProperties/D`.
+- Mitigation: validate the actual target Photoshop version visually; if it fails, print separate native PDFs with the exact same `0000-tukuang` window and plot settings.
+
+## 3. A1 600 dpi resource pressure
+
+- Trigger: eight 19867 x 14033 pixel PDF imports plus masks and compatibility composites.
+- Worst result: Photoshop stalls, disk fills, or a transport timeout is mistaken for failure and the job is duplicated.
+- Exploit/path: low scratch-disk capacity or repeated retries.
+- Mitigation: poll Photoshop state and output files after timeout, estimate scratch space before import, and keep preview generation in a flattened duplicate.
+
+## 4. Solid CAD hatches in texture roles
+
+- Trigger: a layer matched by `铺装排版`, `水`, or planting patterns contains solid fills rather than line texture.
+- Worst result: Multiply layers blacken the plan and obscure semantic colors.
+- Exploit/path: broad regex matching imports an unexpected hatch layer.
+- Mitigation: keep textures independent from fills, default them to low opacity, and blacklist offending layers per project configuration.
+
+## 5. Open or duplicated semantic layers
+
+- Trigger: aliases such as full-width and ASCII parentheses coexist, or building polylines are not closed.
+- Worst result: omitted geometry or page-edge selection leakage prevents complete building coverage.
+- Exploit/path: split geometry across duplicate layer names or tiny endpoint gaps.
+- Mitigation: report all available aliases in the manifest, treat leak failures as CAD QA findings, and never bridge gaps by shifting Photoshop layers.
+
+## 6. Clipboard-centering drift
+
+- Trigger: transparent PDF layers with different nontransparent bounds are copied and pasted through Photoshop's clipboard.
+- Worst result: every layer has the same A1 canvas metadata but its raster content is centered independently and becomes visibly misregistered.
+- Exploit/path: a sparse texture helper and a dense base lineart produce different clipboard bounds.
+- Mitigation: force `0000-tukuang` visible in every semantic PDF, duplicate layers directly between equal-size documents, and reject any imported layer whose registration bounds differ by one pixel.
+
+## 7. Cross-class evidence contamination
+
+- Trigger: broad matches such as `铺装排版` also include `水景铺装排版`, or paving hatches cross a grass boundary.
+- Worst result: large planting areas become gray hardscape or water becomes ordinary paving.
+- Exploit/path: a legal CAD layer name satisfies more than one regular expression.
+- Mitigation: use explicit exclusions, separate boundary evidence from pattern evidence, and give closed grass/water interiors priority over nearby line density.
+
+## 8. Analysis/Photoshop raster disagreement
+
+- Trigger: 150 dpi morphology closes a gap that remains open after Photoshop imports the PDF at 600 dpi, or vice versa.
+- Worst result: the analysis predicts a local region while Magic Wand selects the page exterior or a merged region.
+- Exploit/path: subpixel gaps, antialiasing, and very thin CAD lineweights.
+- Mitigation: compare every Photoshop selection bounds with the predicted bounds; reject mismatches and retain the per-class report for CAD repair.
+
+## 9. Reference PSD geometry contamination
+
+- Trigger: copying a styled reference layer instead of copying only its Layer Effects.
+- Worst result: old-project masks or artwork appear over the new plan while looking plausibly styled.
+- Exploit/path: normal layer duplication preserves pixels, masks, transforms, and effects together.
+- Mitigation: transfer with `CpFX/PaFX`, keep CAD masks untouched, and store styles on empty hidden template layers.
+
+## 10. Lawn/shrub semantic collapse
+
+- Trigger: generic green matching combines grass, patterned hedge, flower border, and terrain layers.
+- Worst result: the plan loses the reference PSD's light-lawn/dark-shrub hierarchy.
+- Exploit/path: broad `草坪|模纹绿篱|花境|terrain` matching into one role.
+- Mitigation: classify lawn and shrub separately and produce independent masks, texture layers, and style mappings.
+
+## 11. Baked AutoCAD lineweights
+
+- Trigger: the `-PLOT` response enables object/CTB lineweights when creating the master PDF.
+- Worst result: every semantic PDF imports with thick strokes; reducing Photoshop opacity only makes strokes pale, not thin.
+- Exploit/path: a single `Y` response after the CTB prompt silently bakes lineweights into all derived PDFs.
+- Mitigation: set `PlotWithLineweights=false` in both the layout and command-line response, compare raster ink density, and replace visible CAD layers from the same thin master without moving masks.
+
+## 12. Runway misclassification
+
+- Trigger: `1-跑道图案` is absorbed by generic hardscape evidence.
+- Worst result: running-track surfaces receive gray paving material rather than colored plastic.
+- Exploit/path: the same closed region carries both paving boundaries and runway hatch/pattern lines.
+- Mitigation: give runway evidence a distinct class before hardscape, create a `塑胶` group, and transfer the validated `塑胶/橙黄` reference style.
+
+## 13. Wide CAD boundary voids
+
+- Trigger: a plotted boundary is geometrically wide, for example a wide polyline or a double paving edge, even when `PlotWithLineweights=false`.
+- Worst result: Magic Wand correctly selects the material interior but leaves an equal-width white corridor around every boundary, which can be mistaken for a Photoshop alignment or opacity defect.
+- Exploit/path: replacing only the visible CAD line PDF after initial selection leaves the same visual defect and hides the actual CAD closure problem.
+- Mitigation: rebuild masks from the thin master PDF, then split full display boundary linework from centerline/closure-only Magic Wand helpers. Do not translate PDFs, lower opacity, or blindly expand a material mask across neighboring classes.
+
+## 14. Hatch-style color guessing
+
+- Trigger: all paving hatches live on `1-铺装排版`, but the workflow assigns light, medium, and dark material merely by the order of observed patterns.
+- Worst result: a dark paving hatch receives the light-gray reference style while still appearing geometrically aligned, making the error hard to spot.
+- Exploit/path: a new Hatch style is added or a CAD editor reorders the objects.
+- Mitigation: collect `PatternName`, solid flag, and hatch style from the DWG; require every observed style to be mapped once in `hard-materials.json` before creating the PSD.
+
+## 15. Object-isolated PDF drift
+
+- Trigger: per-style paving evidence is printed with a different page setup, frame visibility, or plot window than the master PDF.
+- Worst result: the three hardscape masks align internally but not with the visible base linework.
+- Exploit/path: exporting a selected object through clipboard or an arbitrary extents plot.
+- Mitigation: isolate Hatch entities only temporarily, retain `0000-tukuang`, and use the identical native A1 window for every PDF; run page-box registration validation before Photoshop import.
+
+## 16. Missing first-floor drawing layer
+
+- Trigger: `0-建筑首层` is absent and a project stores the same semantics under an older information layer.
+- Worst result: building labels are silently omitted or an unrelated floor is overlaid.
+- Exploit/path: a broad `建筑` regex matches an elevation or annotation layer.
+- Mitigation: use `0-建筑首层` as the canonical role, allow only explicit compatibility aliases, and record the resolved source layer in the semantic manifest.

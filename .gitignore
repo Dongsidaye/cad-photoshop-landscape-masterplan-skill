@@ -1,0 +1,23 @@
+# CAD project inputs and derived design output
+outputs/
+*.dwg
+*.dxf
+*.psd
+*.pdf
+*.png
+*.jpg
+*.jpeg
+
+# Local runtimes and generated state
+python_deps/
+__pycache__/
+*.py[cod]
+.cad-inspect/
+*.plot.scr
+*.plot.log
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak

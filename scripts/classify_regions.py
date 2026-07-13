@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+
+def load_deps():
+    deps = Path(__file__).resolve().parents[2] / "python_deps"
+    if deps.exists():
+        sys.path.insert(0, str(deps))
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from scipy import ndimage
+    return np, Image, ImageDraw, ndimage
+
+
+def read_gray(path, np, Image):
+    return np.asarray(Image.open(path).convert("L"), dtype=np.uint8)
+
+
+def nonwhite_bbox(gray, threshold, np):
+    ys, xs = np.nonzero(gray < threshold)
+    if not len(xs):
+        raise RuntimeError("No CAD linework was found in the closure helper raster")
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def enclosed_mask(line_mask, ndimage, np, minimum_area=100):
+    boundary = ndimage.binary_closing(line_mask, structure=ndimage.generate_binary_structure(2, 2), iterations=2)
+    boundary = ndimage.binary_dilation(boundary, iterations=1)
+    labels, count = ndimage.label(~boundary, structure=ndimage.generate_binary_structure(2, 1))
+    if count == 0:
+        return np.zeros_like(line_mask, dtype=bool)
+    areas = np.bincount(labels.ravel(), minlength=count + 1)
+    outside = int(np.argmax(areas[1:]) + 1)
+    keep = np.ones(count + 1, dtype=bool)
+    keep[0] = False
+    keep[outside] = False
+    keep[areas < minimum_area] = False
+    return keep[labels]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Classify closed CAD regions from semantic evidence rasters.")
+    parser.add_argument("--raster-manifest", required=True)
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--preview", required=True)
+    args = parser.parse_args()
+
+    np, Image, ImageDraw, ndimage = load_deps()
+    raster = json.loads(Path(args.raster_manifest).read_text(encoding="utf-8"))
+    config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    rules = config["classification"]
+    roles = raster["roles"]
+    if "select_all" not in roles:
+        raise RuntimeError("Raster manifest is missing select_all")
+
+    closure = read_gray(roles["select_all"]["png"], np, Image)
+    line_threshold = int(rules["line_threshold"])
+    x0, y0, x1, y1 = nonwhite_bbox(closure, line_threshold, np)
+    crop = closure[y0:y1, x0:x1]
+    boundary = crop < line_threshold
+    radius = int(rules["boundary_close_radius"])
+    if radius:
+        structure = ndimage.generate_binary_structure(2, 2)
+        boundary = ndimage.binary_closing(boundary, structure=structure, iterations=radius)
+        boundary = ndimage.binary_dilation(boundary, structure=structure, iterations=1)
+    free = ~boundary
+    labels, count = ndimage.label(free, structure=ndimage.generate_binary_structure(2, 1))
+    areas = np.bincount(labels.ravel(), minlength=count + 1)
+
+    # Anything connected to the crop edge is outside the registration frame.
+    edge_labels = set(np.unique(np.concatenate((labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]))).tolist())
+    hard_materials = ("hard_light", "hard_medium", "hard_dark")
+    evidence = {}
+    evidence_threshold = int(rules["evidence_threshold"])
+    for semantic in ("building", "water", "runway", *hard_materials, "hard", "lawn", "shrub"):
+        role = f"evidence_{semantic}"
+        if role not in roles:
+            evidence[semantic] = np.zeros_like(labels, dtype=bool)
+            continue
+        gray = read_gray(roles[role]["png"], np, Image)[y0:y1, x0:x1]
+        raw = gray < evidence_threshold
+        if semantic == "building":
+            mask = enclosed_mask(raw, ndimage, np, minimum_area=max(100, int(rules["minimum_region_pixels"])))
+        elif semantic == "water":
+            mask = np.zeros_like(raw, dtype=bool)
+            if "evidence_water_boundary" in roles:
+                boundary_gray = read_gray(roles["evidence_water_boundary"]["png"], np, Image)[y0:y1, x0:x1]
+                mask |= enclosed_mask(boundary_gray < evidence_threshold, ndimage, np, minimum_area=max(50, int(rules["minimum_region_pixels"])))
+            if "evidence_water_pattern" in roles:
+                pattern_gray = read_gray(roles["evidence_water_pattern"]["png"], np, Image)[y0:y1, x0:x1]
+                mask |= ndimage.binary_dilation(pattern_gray < evidence_threshold, iterations=2)
+        elif semantic in ("lawn", "shrub"):
+            mask = np.zeros_like(raw, dtype=bool)
+            boundary_role = f"evidence_{semantic}_boundary"
+            pattern_role = f"evidence_{semantic}_pattern"
+            if boundary_role in roles:
+                boundary_gray = read_gray(roles[boundary_role]["png"], np, Image)[y0:y1, x0:x1]
+                mask |= enclosed_mask(boundary_gray < evidence_threshold, ndimage, np, minimum_area=max(50, int(rules["minimum_region_pixels"])))
+            if pattern_role in roles:
+                pattern_gray = read_gray(roles[pattern_role]["png"], np, Image)[y0:y1, x0:x1]
+                mask |= ndimage.binary_dilation(pattern_gray < evidence_threshold, iterations=2)
+        else:
+            mask = ndimage.binary_dilation(raw, iterations=2)
+        evidence[semantic] = mask
+
+    counts = {}
+    for semantic, mask in evidence.items():
+        counts[semantic] = np.bincount(labels[mask], minlength=count + 1)
+
+    scale = 600.0 / float(raster["dpi"])
+    min_area = int(rules["minimum_region_pixels"])
+    min_count = int(rules["minimum_evidence_pixels"])
+    min_density = float(rules["minimum_evidence_density"])
+    slices = ndimage.find_objects(labels)
+    region_items = []
+    unknown = []
+    palette = {"building": (252, 252, 248), "hard_light": (212, 213, 208), "hard_medium": (167, 169, 162), "hard_dark": (115, 118, 111), "hard": (167, 169, 162), "runway": (190, 145, 79), "lawn": (169, 214, 142), "shrub": (86, 138, 82), "water": (121, 188, 216), "unknown": (235, 102, 102)}
+    preview = Image.new("RGB", (crop.shape[1], crop.shape[0]), "white")
+    preview_pixels = np.asarray(preview).copy()
+
+    for label_id in range(1, count + 1):
+        area = int(areas[label_id])
+        if label_id in edge_labels or area < min_area:
+            continue
+        sl = slices[label_id - 1]
+        if sl is None:
+            continue
+        sy, sx = sl
+        local = labels[sy, sx] == label_id
+        raw_counts = {name: int(values[label_id]) for name, values in counts.items()}
+        densities = {name: raw_counts[name] / float(max(area, 1)) for name in raw_counts}
+
+        # Specific CAD evidence wins over generic vegetation fallback.
+        if densities["building"] >= 0.45:
+            semantic = "building"
+        elif densities["water"] >= 0.12 or (raw_counts["water"] >= max(20, min_count * 4) and densities["water"] >= min_density):
+            semantic = "water"
+        elif densities["runway"] >= 0.025 or (raw_counts["runway"] >= max(12, min_count * 3) and densities["runway"] >= min_density):
+            semantic = "runway"
+        elif any(densities[name] >= 0.025 or (raw_counts[name] >= max(12, min_count * 3) and densities[name] >= min_density) for name in hard_materials):
+            semantic = max(hard_materials, key=lambda name: (densities[name], raw_counts[name]))
+        elif densities["shrub"] >= 0.12 or (raw_counts["shrub"] >= max(12, min_count * 3) and densities["shrub"] >= min_density):
+            semantic = "shrub"
+        elif densities["lawn"] >= 0.18:
+            semantic = "lawn"
+        else:
+            qualified = [name for name in ("runway", *hard_materials, "hard", "shrub", "lawn") if raw_counts[name] >= min_count and densities[name] >= min_density]
+            semantic = qualified[0] if qualified else None
+        if semantic is None:
+            strong = sorted(raw_counts, key=lambda name: raw_counts[name], reverse=True)
+            if strong and raw_counts[strong[0]] >= max(12, min_count * 3):
+                semantic = strong[0]
+        frame_area = crop.shape[0] * crop.shape[1]
+        if semantic is None and area < frame_area * 0.12:
+            semantic = "lawn" if rules.get("fallback", "green") == "green" else rules.get("fallback", "lawn")
+        if semantic is None:
+            unknown.append({"label": label_id, "area_analysis_px": area, "counts": raw_counts, "densities": densities})
+            continue
+
+        distance = ndimage.distance_transform_edt(local)
+        py_local, px_local = np.unravel_index(int(distance.argmax()), distance.shape)
+        px = int(sx.start + px_local)
+        py = int(sy.start + py_local)
+        bounds_analysis = [int(sx.start + x0), int(sy.start + y0), int(sx.stop + x0), int(sy.stop + y0)]
+        item = {
+            "id": f"region-{label_id:04d}",
+            "class": semantic,
+            "seed_600dpi": [round((px + x0 + 0.5) * scale, 2), round((py + y0 + 0.5) * scale, 2)],
+            "bounds_600dpi": [round(v * scale, 2) for v in bounds_analysis],
+            "area_600dpi": round(area * scale * scale, 2),
+            "area_analysis_px": area,
+            "evidence_counts": raw_counts,
+            "evidence_density": {k: round(v, 7) for k, v in densities.items()}
+        }
+        region_items.append(item)
+        region_mask = labels == label_id
+        preview_pixels[region_mask] = palette[semantic]
+
+    preview = Image.fromarray(preview_pixels, mode="RGB")
+    draw = ImageDraw.Draw(preview)
+    for item in region_items:
+        sx600, sy600 = item["seed_600dpi"]
+        sxp = int(sx600 / scale - x0)
+        syp = int(sy600 / scale - y0)
+        draw.ellipse((sxp - 2, syp - 2, sxp + 2, syp + 2), fill=(20, 20, 20))
+    preview.save(args.preview, quality=95)
+
+    classes = {}
+    helper = "魔棒辅助-统一闭合边界"
+    for semantic in ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water"):
+        members = [item for item in region_items if item["class"] == semantic]
+        classes[semantic] = {
+            "helper": helper,
+            "points": [item["seed_600dpi"] for item in members],
+            "regions": members,
+            "tolerance": 0,
+            "bounds_tolerance": int(rules["selection_bounds_tolerance_px_600dpi"]),
+            "area_ratio_min": float(rules["selection_area_ratio_min"]),
+            "area_ratio_max": float(rules["selection_area_ratio_max"])
+        }
+    result = {
+        "analysis_dpi": raster["dpi"],
+        "photoshop_dpi": 600,
+        "scale": scale,
+        "canvas_analysis_px": raster["size"],
+        "registration_bbox_analysis_px": [x0, y0, x1, y1],
+        "region_count": len(region_items),
+        "unknown_count": len(unknown),
+        "classes": classes,
+        "unknown": unknown,
+        "preview": str(Path(args.preview).resolve())
+    }
+    output = Path(args.output).resolve()
+    output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(output)
+
+
+if __name__ == "__main__":
+    main()

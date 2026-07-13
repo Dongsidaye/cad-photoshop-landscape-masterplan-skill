@@ -1,0 +1,154 @@
+{
+  "frame_layer": "0000-tukuang",
+  "plot": {
+    "device": "DWG To PDF.pc3",
+    "paper": "A1",
+    "dpi": 600,
+    "analysis_dpi": 150,
+    "plot_lineweights": false,
+    "plot_style": "monochrome.ctb"
+  },
+  "roles": {
+    "base_lineart": {
+      "required": true,
+      "exact": ["0", "1-跑道图案", "1-铺装边界", "1-铺装分隔", "1-排水线", "0-建筑轮廓线", "1-构筑物（墙体）", "1-草坪边界"],
+      "aliases": {"1-构筑物（墙体）": ["1-构筑物(墙体)"]}
+    },
+    "select_building": {
+      "exact": ["1-跑道图案", "1-铺装边界", "1-铺装分隔", "0-建筑轮廓线", "1-构筑物（墙体）", "1-草坪边界", "1-水池边界"],
+      "aliases": {"1-构筑物（墙体）": ["1-构筑物(墙体)"]}
+    },
+    "select_hard": {
+      "exact": ["1-跑道图案", "1-铺装边界", "1-铺装分隔", "0-建筑轮廓线", "1-构筑物（墙体）", "1-草坪边界", "1-水池边界"],
+      "aliases": {"1-构筑物（墙体）": ["1-构筑物(墙体)"]}
+    },
+    "select_green": {
+      "exact": ["1-跑道图案", "1-铺装边界", "1-铺装分隔", "0-建筑轮廓线", "1-构筑物（墙体）", "1-草坪边界", "1-水池边界"],
+      "aliases": {"1-构筑物（墙体）": ["1-构筑物(墙体)"]}
+    },
+    "select_water": {
+      "exact": ["1-跑道图案", "1-铺装边界", "1-铺装分隔", "0-建筑轮廓线", "1-构筑物（墙体）", "1-草坪边界", "1-水池边界"],
+      "aliases": {"1-构筑物（墙体）": ["1-构筑物(墙体)"]}
+    },
+    "select_all": {
+      "required": true,
+      "exact": ["1-跑道图案", "1-铺装边界", "1-铺装分隔", "0-建筑轮廓线", "1-构筑物（墙体）", "1-草坪边界", "1-水池边界"],
+      "patterns": ["^005-模纹绿篱$", "^002-花境$"],
+      "aliases": {"1-构筑物（墙体）": ["1-构筑物(墙体)"]}
+    },
+    "evidence_building": {
+      "exact": ["0-建筑轮廓线", "0-建筑信息", "建筑信息新"],
+      "patterns": ["建筑轮廓", "建筑信息"]
+    },
+    "building_first_floor": {
+      "exact": ["0-建筑首层"],
+      "aliases": {"0-建筑首层": ["0-建筑信息", "建筑信息新"]},
+      "patterns": ["建筑首层"]
+    },
+    "evidence_hard": {
+      "exact": ["1-铺装排版", "1-跑道图案", "1-塑胶图案", "002-paving hatch", "001-景观道路", "小区道路"],
+      "patterns": ["铺装排版", "铺装图案", "跑道图案", "塑胶图案", "paving hatch", "景观道路"],
+      "exclude_patterns": ["水景", "水底"]
+    },
+    "evidence_hard_light": {"patterns": []},
+    "evidence_hard_medium": {"patterns": []},
+    "evidence_hard_dark": {"patterns": []},
+    "evidence_runway": {
+      "exact": ["1-跑道图案", "1-塑胶图案"],
+      "patterns": ["跑道图案", "塑胶图案"],
+      "exclude_patterns": ["水景", "水底"]
+    },
+    "evidence_water": {
+      "exact": ["1-水景铺装排版", "1-水池边界", "1-构筑物（水景）", "1-水", "2-水", "3-喷泉"],
+      "aliases": {"1-构筑物（水景）": ["1-构筑物(水景)"]},
+      "patterns": ["水景铺装", "水池边界", "构筑物.*水景", "(^|-)水$", "喷泉"]
+    },
+    "evidence_water_boundary": {"exact": ["1-水池边界"]},
+    "evidence_water_pattern": {
+      "exact": ["1-水景铺装排版", "1-构筑物（水景）", "1-水", "2-水", "3-喷泉"],
+      "aliases": {"1-构筑物（水景）": ["1-构筑物(水景)"]},
+      "patterns": ["水景铺装", "水底铺装", "构筑物.*水景", "(^|-)水$", "喷泉"]
+    },
+    "evidence_green": {
+      "exact": ["1-草坪填充", "1-草坪边界", "005-草坪", "005-绿化范围", "005-模纹绿篱", "002-花境", "009-terrain"],
+      "patterns": ["草坪", "绿化范围", "模纹绿篱", "花境", "等高线", "草灌线", "地被", "terrain"]
+    },
+    "evidence_green_boundary": {
+      "exact": ["1-草坪边界", "005-绿化范围"],
+      "patterns": ["草坪边界", "绿化范围"]
+    },
+    "evidence_green_pattern": {
+      "exact": ["1-草坪填充", "005-草坪", "005-模纹绿篱", "005-模纹绿篱填充", "002-花境", "009-terrain"],
+      "patterns": ["草坪填充", "模纹绿篱", "花境", "等高线", "草灌线", "地被", "terrain"]
+    },
+    "evidence_lawn": {
+      "exact": ["1-草坪填充", "1-草坪边界", "005-草坪", "005-绿化范围", "009-terrain"],
+      "patterns": ["草坪", "绿化范围", "等高线", "terrain"],
+      "exclude_patterns": ["模纹绿篱", "花境"]
+    },
+    "evidence_lawn_boundary": {"exact": ["1-草坪边界", "005-绿化范围"]},
+    "evidence_lawn_pattern": {"exact": ["1-草坪填充", "005-草坪", "009-terrain"]},
+    "evidence_shrub": {
+      "exact": ["005-模纹绿篱", "005-模纹绿篱填充", "002-花境"],
+      "patterns": ["模纹绿篱", "花境", "草灌线", "地被"]
+    },
+    "evidence_shrub_boundary": {"exact": ["005-模纹绿篱", "002-花境"]},
+    "evidence_shrub_pattern": {
+      "exact": ["005-模纹绿篱填充"],
+      "patterns": ["模纹绿篱填充", "草灌线", "地被"]
+    },
+    "texture_hard": {
+      "patterns": ["铺装排版", "铺装图案", "跑道图案", "塑胶图案", "paving hatch"],
+      "exclude_patterns": ["水景", "水底"]
+    },
+    "texture_hard_light": {"patterns": []},
+    "texture_hard_medium": {"patterns": []},
+    "texture_hard_dark": {"patterns": []},
+    "texture_runway": {
+      "exact": ["1-跑道图案", "1-塑胶图案"],
+      "patterns": ["跑道图案", "塑胶图案"]
+    },
+    "texture_green": {"patterns": ["等高线", "草灌线", "地被线", "草坪边界", "模纹绿篱", "花境", "terrain"]},
+    "texture_lawn": {"patterns": ["等高线", "草坪边界", "terrain"]},
+    "texture_shrub": {"patterns": ["模纹绿篱", "花境", "草灌线", "地被"]},
+    "texture_water": {"patterns": ["水景铺装排版", "水底铺装", "喷泉"]}
+  },
+  "classification": {
+    "line_threshold": 245,
+    "evidence_threshold": 245,
+    "boundary_close_radius": 2,
+    "minimum_region_pixels": 100,
+    "minimum_evidence_pixels": 3,
+    "minimum_evidence_density": 0.00035,
+    "priority": ["building", "water", "hard", "green"],
+    "fallback": "green",
+    "selection_bounds_tolerance_px_600dpi": 20,
+    "selection_area_ratio_min": 0.55,
+    "selection_area_ratio_max": 1.8
+  },
+  "hard_materials": {
+    "source_layer": "1-铺装排版",
+    "require_exactly_three_hatch_styles": true,
+    "light": {"reference_style": "硬质/园路浅灰无肌理", "color": "#D4D5D0", "patterns": []},
+    "medium": {"reference_style": "硬质/园路中灰无肌理", "color": "#A7A9A2", "patterns": []},
+    "dark": {"reference_style": "硬质/园路深灰无肌理", "color": "#73766F", "patterns": []}
+  },
+  "photoshop": {
+    "groups": ["建筑", "硬质", "绿化", "塑胶", "水体", "CAD线稿", "选区辅助"],
+    "fill_underlay_expand_px": 1,
+    "colors": {
+      "building": "#FCFCF8",
+      "hard": "#A7A9A2",
+      "hard_light": "#D4D5D0",
+      "hard_medium": "#A7A9A2",
+      "hard_dark": "#73766F",
+      "runway": "#B7A37E",
+      "green": "#6F9F62",
+      "lawn": "#A9D68E",
+      "shrub": "#568A52",
+      "green_light": "#C7E7AE",
+      "green_dark": "#487A47",
+      "water": "#79BCD8"
+    }
+  }
+}

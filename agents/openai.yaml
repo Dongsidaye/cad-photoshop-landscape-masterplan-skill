@@ -1,0 +1,4 @@
+interface:
+  display_name: "CAD 景观彩平 V2"
+  short_description: "从 DWG 生成对齐、分层并继承参考 PSD 材质的景观彩平"
+  default_prompt: "使用 CAD 景观彩平 V2：以 0000-tukuang 打印原生 PDF，在 Photoshop 中用魔棒生成建筑、硬质、草坪、灌木和水体蒙版，并从参考 PSD 复制图层样式，输出 A1 600dpi 分层 PSD。"

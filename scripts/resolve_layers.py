@@ -39,6 +39,7 @@ def main() -> None:
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--config", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--allow-required-missing", action="store_true", help="Write unresolved required roles without failing, for the user layer-confirmation stage.")
     args = parser.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
@@ -55,7 +56,7 @@ def main() -> None:
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    if errors:
+    if errors and not args.allow_required_missing:
         raise SystemExit(f"Required CAD layers are missing: {errors}")
     print(output)
 

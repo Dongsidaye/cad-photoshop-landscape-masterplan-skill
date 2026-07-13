@@ -2,11 +2,20 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
 
 from _common import run_accoreconsole, script_path
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def choose_a1_media(names: list[str]) -> str:
@@ -29,6 +38,7 @@ def main() -> None:
     parser.add_argument("--device", default="DWG To PDF.pc3")
     parser.add_argument("--plot-style", default="monochrome.ctb")
     parser.add_argument("--plot-lineweights", action="store_true", help="Enable AutoCAD object/CTB lineweights. Disabled by default for thin Photoshop linework.")
+    parser.add_argument("--expected-dwg-sha256", help="Reject plotting if the DWG revision changed after layer confirmation.")
     parser.add_argument("--accoreconsole")
     parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
@@ -36,6 +46,9 @@ def main() -> None:
     manifest_path = Path(args.manifest).resolve()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     dwg = Path(manifest["dwg"])
+    expected_hash = args.expected_dwg_sha256 or manifest.get("dwg_sha256")
+    if expected_hash and sha256_file(dwg) != expected_hash:
+        raise RuntimeError("DWG changed after inspection; re-run the layer confirmation workflow before plotting")
     xmin, ymin, xmax, ymax = manifest["frame"]
     orientation = "L" if (xmax - xmin) >= (ymax - ymin) else "P"
     media = choose_a1_media(manifest.get("pdf_media", []))

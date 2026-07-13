@@ -2,9 +2,18 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 
 from _common import read_text_auto, run_accoreconsole, script_path, write_json
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def main() -> None:
@@ -61,6 +70,7 @@ def main() -> None:
         raise RuntimeError(f"Layer {args.frame_layer!r} did not define a frame")
     write_json(output, {
         "dwg": str(dwg),
+        "dwg_sha256": sha256_file(dwg),
         "frame_layer": args.frame_layer,
         "frame": frame,
         "layers": sorted(set(layers), key=str.casefold),

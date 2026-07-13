@@ -1,25 +1,34 @@
 # CAD Landscape Color Plan Skill
 
-将 AutoCAD 景观总平 DWG 转为 A1/600dpi、可编辑的 Photoshop 景观彩平 PSD。
+Convert an AutoCAD landscape DWG into an aligned A1/600dpi layered Photoshop color plan.
 
-## What It Produces
+## Required workflow
 
-- 以 `0000-tukuang` 为唯一打印范围的原生 CAD PDF。
-- 对齐的 Photoshop 分组：建筑、硬质三灰、绿化、塑胶、水体、CAD 线稿和选区辅助。
-- 独立 `CAD-建筑首层`、`1-排水线` 基础线稿、跑道塑胶填色、草坪和灌木填色。
-- 从参考 PSD 复制 Layer Effects，不复制参考项目的像素、蒙版或坐标。
+1. Save the active DWG in AutoCAD, then scan its layer table and generate a review plan:
 
-## Run
+```powershell
+python scripts/run_pipeline.py `
+  --dwg "C:\path\project.dwg" `
+  --output-dir "C:\path\output"
+```
+
+2. Review `C:\path\output\layer-plan.json` with the user. It lists every layer in the DWG, the visible base linework, and each separate semantic PDF. Edit it as agreed and change `status` to `confirmed`.
+
+3. Generate the native PDF, Magic Wand selections, styles, and PSD only after confirmation:
 
 ```powershell
 python scripts/run_pipeline.py `
   --dwg "C:\path\project.dwg" `
   --output-dir "C:\path\output" `
+  --layer-plan "C:\path\output\layer-plan.json" `
+  --confirm-layer-plan `
   --reference-psd "C:\path\reference.psd" `
   --hard-material-mode visual `
   --execute-photoshop
 ```
 
-Use `--hard-material-mode hatch` when AutoCAD Hatch metadata is available. Use `visual` when only aligned paving linework can be inspected; it clusters hardscape texture density into light, medium, and dark paving groups before Photoshop Magic Wand fills are made.
+`0000-tukuang` is locked as the common PDF registration frame. The plan requires nonempty `select_all`, `select_building`, `select_hard`, and `select_green` helpers. The DWG revision fingerprint is checked again before plotting.
 
-See [SKILL.md](SKILL.md) for the full workflow and failure rules.
+Use `--hard-material-mode hatch` when CAD Hatch metadata can distinguish the three hardscape materials; use `visual` when aligned paving linework must be visually clustered.
+
+See [SKILL.md](SKILL.md) for the full workflow, Photoshop layer structure, and failure rules.

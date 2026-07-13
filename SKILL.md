@@ -18,12 +18,30 @@ Build every deliverable from one native AutoCAD master PDF. Use Photoshop Magic 
 - Preserve target CAD masks when transferring reference materials; copy only Layer Effects.
 - Stop if PDF alignment or Photoshop registration verification fails.
 
-## Run end to end
+## Mandatory layer confirmation
+
+Before any PDF, PNG, or PSD is produced, inspect the DWG and create a user-reviewable layer plan:
+
+```powershell
+python scripts/run_pipeline.py `
+  --dwg "C:\path\project.dwg" `
+  --output-dir "C:\path\output"
+```
+
+This command stops after writing `layer-plan.json`. Show the user its `all_open_dwg_layers`, `base_lineart`, and `individual_exports` lists. Ask the user which layers to keep, remove, add to the complete linework, or export separately. Apply the user's changes, set `status` to `confirmed`, then continue. Never assume the default project configuration has been approved. The plan marks `select_all`, `select_building`, `select_hard`, and `select_green` as `required_for_pipeline`; they must be enabled and nonempty because Magic Wand cannot run safely without them. If the configured default layer is absent, keep going to this review stage and expose the missing default under `unresolved_required_roles`; do not silently replace it.
+
+Inspect the saved DWG selected by `--dwg`. Require the user to save an actively edited AutoCAD drawing before inspection so its active layer table and geometry are present in the file being reviewed. The inspector records a SHA-256 revision fingerprint, validates it at confirmation, and validates it again immediately before plotting; if the DWG changes after review, discard the plan and scan again.
+
+The frame layer `0000-tukuang` is fixed and automatically included in every PDF; it cannot be removed from the plan.
+
+## Run after confirmation
 
 ```powershell
 python scripts/run_pipeline.py `
   --dwg "C:\path\project.dwg" `
   --output-dir "C:\path\output" `
+  --layer-plan "C:\path\output\layer-plan.json" `
+  --confirm-layer-plan `
   --reference-psd "C:\path\reference-style.psd" `
   --hard-material-mode visual `
   --execute-photoshop

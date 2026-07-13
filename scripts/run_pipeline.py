@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,8 @@ def main() -> None:
     parser.add_argument("--execute-photoshop", action="store_true")
     parser.add_argument("--reference-psd")
     parser.add_argument("--hard-material-mode", choices=["hatch", "visual"], default="hatch", help="Use native Hatch-style isolation when available, or classify three paving materials from aligned texture imagery.")
+    parser.add_argument("--layer-plan", help="An edited layer-plan.json for this DWG.")
+    parser.add_argument("--confirm-layer-plan", action="store_true", help="Permit PDF/PSD generation only after layer-plan.json is set to status=confirmed.")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[1]
@@ -30,6 +33,8 @@ def main() -> None:
     config = Path(args.config).resolve() if args.config else assets / "default-config.json"
     manifest = output / "dwg-manifest.json"
     resolved = output / "resolved-layers.json"
+    layer_plan = Path(args.layer_plan).resolve() if args.layer_plan else output / "layer-plan.json"
+    confirmed_resolved = output / "confirmed-resolved-layers.json"
     master = output / "cad-master-a1.pdf"
     semantic_dir = output / "semantic-pdfs"
     semantic_manifest = semantic_dir / "semantic-pdfs.json"
@@ -49,9 +54,21 @@ def main() -> None:
         inspect_args += ["--accoreconsole", args.accoreconsole]
         plot_args += ["--accoreconsole", args.accoreconsole]
     run(*inspect_args)
-    run(str(scripts / "resolve_layers.py"), "--manifest", str(manifest), "--config", str(config), "--output", str(resolved))
+    run(str(scripts / "resolve_layers.py"), "--manifest", str(manifest), "--config", str(config), "--output", str(resolved), "--allow-required-missing")
+    if not args.confirm_layer_plan:
+        run(str(scripts / "create_layer_plan.py"), "--manifest", str(manifest), "--resolved-layers", str(resolved), "--output", str(layer_plan))
+        raise SystemExit(
+            "Layer confirmation required. Review all_open_dwg_layers, base_lineart, and individual_exports in "
+            f"{layer_plan}; set status to 'confirmed', then re-run with --layer-plan {layer_plan} --confirm-layer-plan."
+        )
+    if not layer_plan.exists():
+        raise SystemExit(f"Layer confirmation required, but layer plan was not found: {layer_plan}")
+    run(str(scripts / "confirm_layer_plan.py"), "--manifest", str(manifest), "--resolved-layers", str(resolved), "--layer-plan", str(layer_plan), "--output", str(confirmed_resolved))
+    manifest_hash = json.loads(manifest.read_text(encoding="utf-8")).get("dwg_sha256")
+    if manifest_hash:
+        plot_args += ["--expected-dwg-sha256", manifest_hash]
     run(*plot_args)
-    run(str(scripts / "filter_master_pdf.py"), "--master", str(master), "--resolved-layers", str(resolved), "--output-dir", str(semantic_dir))
+    run(str(scripts / "filter_master_pdf.py"), "--master", str(master), "--resolved-layers", str(confirmed_resolved), "--output-dir", str(semantic_dir))
     if args.hard_material_mode == "hatch":
         hard_args = [str(scripts / "resolve_hard_materials.py"), "--manifest", str(manifest), "--config", str(config), "--output", str(hard_material_manifest)]
         material_plot_args = [str(scripts / "plot_hard_material_pdfs.py"), "--manifest", str(manifest), "--hard-material-manifest", str(hard_material_manifest), "--output-dir", str(hard_material_dir)]

@@ -30,10 +30,17 @@ def submit(session: PhotoshopMcpSession, script: Path, marker: Path, timeout: in
         # Photoshop MCP has a short transport timeout; JSX continues in Photoshop.
         pass
     except RuntimeError:
-        if marker.exists() and marker.stat().st_mtime >= started - 1:
-            return
-        raise
-    wait_for(marker, started, timeout)
+        if not (marker.exists() and marker.stat().st_mtime >= started - 1):
+            raise
+    if not (marker.exists() and marker.stat().st_mtime >= started - 1):
+        wait_for(marker, started, timeout)
+    try:
+        marker_text = marker.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        marker_text = ""
+    if "fatal=" in marker_text:
+        fatal = next((line.removeprefix("fatal=") for line in marker_text.splitlines() if line.startswith("fatal=")), "unknown Photoshop error")
+        raise RuntimeError(f"Photoshop failed during {script.name}: {fatal}")
 
 
 def classification_completed(report: Path) -> bool:
@@ -43,7 +50,7 @@ def classification_completed(report: Path) -> bool:
         lines = report.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
         return False
-    return any(line.startswith("accepted=") for line in lines)
+    return "completed=true" in lines
 
 
 def main() -> None:

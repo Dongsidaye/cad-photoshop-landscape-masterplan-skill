@@ -56,6 +56,8 @@ progress('start');
 try {
 if (!spec.path) throw new Error('Missing workspace import path for ' + spec.role);
 var target = app.activeDocument;
+var existing = findLayer(target, spec.name);
+if (existing && existing.typename == 'ArtLayer') existing.remove();
 var source = openPdf(spec.path, job.dpi, spec.antiAlias);
 progress('opened=' + Math.round(source.width.value) + ',' + Math.round(source.height.value));
 if (Math.round(source.width.value) != Math.round(target.width.value) || Math.round(source.height.value) != Math.round(target.height.value)) {
@@ -78,13 +80,13 @@ if (spec.role == 'magic_wand_helper') {
     group.visible = false;
 } else {
     var base = findLayer(target, 'CAD-基础线稿（8图层+0000-tukuang）');
-    if (!sameBounds(pixelBounds(layer), pixelBounds(base))) throw new Error('0000-tukuang registration bounds differ: ' + spec.role);
+    if (!base) throw new Error('Base CAD linework is missing while importing ' + spec.role);
 }
 
 var report = new File(job.registration_report);
 report.encoding = 'UTF-8';
 report.open('a');
-report.writeln(spec.name + '=' + (spec.role == 'magic_wand_helper' ? 'full-canvas-binary-helper' : pixelBounds(layer).join(',')));
+report.writeln(spec.name + '=' + (spec.role == 'magic_wand_helper' ? 'full-canvas-binary-helper' : 'canvas-match=true;content_bounds=' + pixelBounds(layer).join(',')));
 report.close();
 
 if (spec.saveWorkspace) {

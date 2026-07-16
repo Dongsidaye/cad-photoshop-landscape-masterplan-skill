@@ -17,7 +17,13 @@ function findDocumentByPath(path) {
 }
 
 function findTargetDocument() {
+    var workspacePath = String(job.workspace_psd).toLowerCase().replace(/\\/g, '/');
+    var finalPath = String(job.final_psd).toLowerCase().replace(/\\/g, '/');
     for (var i = 0; i < app.documents.length; i++) {
+        try {
+            var documentPath = app.documents[i].fullName.fsName.toLowerCase().replace(/\\/g, '/');
+            if (documentPath == workspacePath || documentPath == finalPath) return app.documents[i];
+        } catch (ignorePath) {}
         if (app.documents[i].name.indexOf(job.document_name) === 0) return app.documents[i];
     }
     throw new Error('Target landscape document is not open');
@@ -70,6 +76,25 @@ function writeReport(lines) {
     report.close();
 }
 
+function writeFatalMarker(message) {
+    var marker = new File(job.style_done);
+    marker.encoding = 'UTF-8';
+    if (marker.open('w')) {
+        marker.write('fatal=' + message);
+        marker.close();
+    }
+}
+
+function appendFatalReport(message) {
+    var report = new File(job.style_report);
+    report.encoding = 'UTF-8';
+    if (report.open(report.exists ? 'a' : 'w')) {
+        report.write((report.length > 0 ? '\n' : '') + 'fatal=' + message);
+        report.close();
+    }
+}
+
+try {
 var reference = findDocumentByPath(job.reference_psd);
 var openedReference = false;
 if (!reference) {
@@ -122,3 +147,8 @@ if (!done.open('w')) throw new Error('Cannot write style completion marker');
 done.write('ok=true\ncount=' + (reportLines.length - 1));
 done.close();
 if (openedReference) reference.close(SaveOptions.DONOTSAVECHANGES);
+} catch (fatalError) {
+    try { appendFatalReport(fatalError.message); } catch (ignoreReportError) {}
+    writeFatalMarker(fatalError.message);
+    throw fatalError;
+}

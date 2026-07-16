@@ -17,6 +17,12 @@ def main() -> None:
     semantic = json.loads(semantic_path.read_text(encoding="utf-8"))
     hard = json.loads(Path(args.hard_material_manifest).read_text(encoding="utf-8"))
     pdf_dir = Path(args.pdf_dir).resolve()
+    registration_layer = next(
+        (item.get("registration_layer") for item in semantic.values() if item.get("registration_layer")),
+        None,
+    )
+    if not registration_layer:
+        raise RuntimeError("Semantic manifest does not declare a registration layer")
     for name in ("light", "medium", "dark"):
         pdf = pdf_dir / f"hard_{name}.pdf"
         if not pdf.exists() or not pdf.stat().st_size:
@@ -24,7 +30,7 @@ def main() -> None:
         record = {
             "pdf": str(pdf),
             "hatch_styles": hard["materials"][name]["styles"],
-            "registration_layer": "0000-tukuang",
+            "registration_layer": registration_layer,
             "physical_hatch_isolation": True,
         }
         semantic[f"evidence_hard_{name}"] = record

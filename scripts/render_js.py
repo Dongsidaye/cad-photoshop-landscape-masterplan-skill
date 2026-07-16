@@ -23,6 +23,7 @@ def main() -> None:
     parser.add_argument("--overlay-manifest")
     parser.add_argument("--output-dir")
     parser.add_argument("--workspace-role", choices=["building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper"])
+    parser.add_argument("--save-workspace", action="store_true", help="Save the workspace after this import, including replacement imports.")
     args = parser.parse_args()
 
     text = Path(args.template).read_text(encoding="utf-8")
@@ -56,15 +57,15 @@ def main() -> None:
         class_data = classification["classes"][args.class_name]
         mapping = {
             "building": {"group": "建筑", "layer": "建筑填色", "texture": None, "opacity": 0},
-            "hard": {"group": "硬质", "layer": "硬质填色", "texture": "CAD-铺装排版纹理", "opacity": 55},
+            "hard": {"group": "硬质", "layer": "硬质填色", "texture": None, "opacity": 0},
             "hard_light": {"group": "硬质/浅灰铺装", "layer": "浅灰铺装填色", "texture": None, "opacity": 0},
             "hard_medium": {"group": "硬质/中灰铺装", "layer": "中灰铺装填色", "texture": None, "opacity": 0},
             "hard_dark": {"group": "硬质/深灰铺装", "layer": "深灰铺装填色", "texture": None, "opacity": 0},
-            "runway": {"group": "塑胶", "layer": "跑道塑胶填色", "texture": "CAD-跑道图案纹理", "opacity": 34},
+            "runway": {"group": "塑胶", "layer": "跑道塑胶填色", "texture": None, "opacity": 0},
             "green": {"group": "绿化", "layer": "绿化基础填色", "texture": "CAD-等高线草灌纹理", "opacity": 38},
             "lawn": {"group": "绿化", "layer": "草坪填色", "texture": None, "opacity": 0},
             "shrub": {"group": "绿化", "layer": "灌木填色", "texture": None, "opacity": 0},
-            "water": {"group": "水体", "layer": "水体填色", "texture": "CAD-水景铺装纹理", "opacity": 45},
+            "water": {"group": "水体", "layer": "水体填色", "texture": None, "opacity": 0},
         }
         item = mapping[args.class_name]
         spec = dict(class_data)
@@ -75,6 +76,7 @@ def main() -> None:
             "textureLayer": item["texture"],
             "textureOpacity": item["opacity"],
             "fillUnderlayExpandPx": job_data.get("fill_underlay_expand_px", 1),
+            "keepEmptyLayer": args.class_name == "shrub",
             "color": job_data["colors"][args.class_name],
             "reportPath": str((Path(job_data["class_reports_dir"]) / f"{args.class_name}.txt").resolve()).replace("\\", "/"),
         })
@@ -149,7 +151,7 @@ def main() -> None:
             "group": group,
             "visible": visible,
             "antiAlias": antialias,
-            "saveWorkspace": save_workspace,
+            "saveWorkspace": save_workspace or args.save_workspace,
             "marker": str((Path(job_data["workspace_psd"]).parent / f"photoshop-import-{args.workspace_role}.done").resolve()).replace("\\", "/"),
         }
         text = text.replace("__WORKSPACE_IMPORT_SPEC__", json.dumps(spec, ensure_ascii=False))

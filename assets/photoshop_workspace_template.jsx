@@ -56,7 +56,7 @@ function copyPdfLayer(target, path, name, group, dpi) {
     if (registrationBounds === null) registrationBounds = bounds;
     if (!sameBounds(bounds, registrationBounds)) {
         layer.remove();
-        throw new Error('0000-tukuang registration bounds differ: ' + name + ' = ' + bounds.join(',') + '; expected ' + registrationBounds.join(','));
+        throw new Error(job.registration_layer + ' registration bounds differ: ' + name + ' = ' + bounds.join(',') + '; expected ' + registrationBounds.join(','));
     }
     registrationRecords.push(name + '=' + bounds.join(','));
     return layer;
@@ -124,7 +124,7 @@ report.encoding = 'UTF-8';
 if (!report.open('w')) throw new Error('Cannot write registration report: ' + job.registration_report);
 report.writeln('ok=true');
 report.writeln('canvas=' + Math.round(doc.width.value) + ',' + Math.round(doc.height.value));
-report.writeln('registration_layer=0000-tukuang');
+report.writeln('registration_layer=' + job.registration_layer);
 report.writeln('registration_bounds=' + registrationBounds.join(','));
 for (var r = 0; r < registrationRecords.length; r++) report.writeln(registrationRecords[r]);
 report.close();

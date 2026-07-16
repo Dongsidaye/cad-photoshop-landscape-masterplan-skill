@@ -93,6 +93,8 @@ python scripts/run_pipeline.py `
   --output-dir "C:\path\output"
 ```
 
+若项目图框使用显式别名，例如 `000-tukuang`，在扫描和正式生成两次命令中都加入 `--frame-layer "000-tukuang"`。该参数必须经过图层确认，并会成为所有 PDF 的统一注册图层；不得在两次运行之间更换。
+
 打开 `C:\path\output\layer-plan.md` 与用户逐项确认。按确认结果编辑 `layer-plan.json`，并将 `status` 改为 `confirmed`。
 
 ### 2. 生成完整彩平

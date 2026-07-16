@@ -35,6 +35,7 @@ def main() -> None:
     prep = Path(__file__).with_name("prepare_plot.lsp")
     isolator = Path(__file__).with_name("plot_hard_hatches.lsp")
     source_layer = hard["source_layer"].replace('\\', '\\\\').replace('"', '\\"')
+    frame_layer = manifest["frame_layer"].replace('\\', '\\\\').replace('"', '\\"')
 
     for name in ("light", "medium", "dark"):
         output = output_dir / f"hard_{name}.pdf"
@@ -44,7 +45,7 @@ def main() -> None:
             "FILEDIA", "0", "CMDDIA", "0", "BACKGROUNDPLOT", "0", "TILEMODE", "1",
             trust_lisp_directory(prep),
             f'(load "{script_path(prep)}")', f'(load "{script_path(isolator)}")', "(cpv2-prepare-plot)",
-            f'(cpv2-isolate-hatch-styles "{source_layer}" "0000-tukuang" \'{lisp_list(styles)})',
+            f'(cpv2-isolate-hatch-styles "{source_layer}" "{frame_layer}" \'{lisp_list(styles)})',
             "_.-PLOT", "_Y", "Model", args.device, media, "M", orientation, "N", "W",
             f"{xmin},{ymin}", f"{xmax},{ymax}", "F", "C", "Y", args.plot_style,
             "N", "A", str(output), "Y", "Y", "(cpv2-restore-hatch-styles)", "_.QUIT", "_Y", "",

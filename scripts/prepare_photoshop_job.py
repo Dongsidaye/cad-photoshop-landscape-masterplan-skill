@@ -36,6 +36,7 @@ def main() -> None:
             int((config["classification"].get("boundary_close_radius", 2) + 1) * 4),
         ),
         "pdfs": {role: item["pdf"] for role, item in semantic.items()},
+        "registration_layer": semantic["base_lineart"]["registration_layer"],
         "workspace_psd": str(output_dir / "landscape_color_plan_magic_wand_workspace.psd"),
         "workspace_open_done": str(output_dir / "photoshop-workspace-open.done"),
         "final_psd": str(output_dir / "landscape_color_plan_magic_wand_final.psd"),

@@ -17,6 +17,7 @@ def main() -> None:
     parser.add_argument("--dwg", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--config")
+    parser.add_argument("--frame-layer", help="Explicit project registration-frame layer. Defaults to config frame_layer.")
     parser.add_argument("--accoreconsole")
     parser.add_argument("--execute-photoshop", action="store_true")
     parser.add_argument("--reference-psd")
@@ -31,6 +32,8 @@ def main() -> None:
     output = Path(args.output_dir).resolve()
     output.mkdir(parents=True, exist_ok=True)
     config = Path(args.config).resolve() if args.config else assets / "default-config.json"
+    config_data = json.loads(config.read_text(encoding="utf-8"))
+    frame_layer = args.frame_layer or config_data.get("frame_layer", "0000-tukuang")
     manifest = output / "dwg-manifest.json"
     resolved = output / "resolved-layers.json"
     layer_plan = Path(args.layer_plan).resolve() if args.layer_plan else output / "layer-plan.json"
@@ -48,7 +51,7 @@ def main() -> None:
     classification = base_classification
     classification_preview = output / "region-classification-preview.png"
 
-    inspect_args = [str(scripts / "inspect_dwg.py"), "--dwg", args.dwg, "--output", str(manifest)]
+    inspect_args = [str(scripts / "inspect_dwg.py"), "--dwg", args.dwg, "--output", str(manifest), "--frame-layer", frame_layer]
     plot_args = [str(scripts / "plot_master_pdf.py"), "--manifest", str(manifest), "--output", str(master)]
     if args.accoreconsole:
         inspect_args += ["--accoreconsole", args.accoreconsole]
@@ -68,7 +71,7 @@ def main() -> None:
     if manifest_hash:
         plot_args += ["--expected-dwg-sha256", manifest_hash]
     run(*plot_args)
-    run(str(scripts / "filter_master_pdf.py"), "--master", str(master), "--resolved-layers", str(confirmed_resolved), "--manifest", str(manifest), "--output-dir", str(semantic_dir))
+    run(str(scripts / "filter_master_pdf.py"), "--master", str(master), "--resolved-layers", str(confirmed_resolved), "--manifest", str(manifest), "--output-dir", str(semantic_dir), "--frame-layer", frame_layer)
     if args.hard_material_mode == "hatch":
         hard_args = [str(scripts / "resolve_hard_materials.py"), "--manifest", str(manifest), "--config", str(config), "--output", str(hard_material_manifest)]
         material_plot_args = [str(scripts / "plot_hard_material_pdfs.py"), "--manifest", str(manifest), "--hard-material-manifest", str(hard_material_manifest), "--output-dir", str(hard_material_dir)]

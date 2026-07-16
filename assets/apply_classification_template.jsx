@@ -3,6 +3,15 @@ app.displayDialogs = DialogModes.NO;
 var spec = __CLASS_SPEC__;
 var doc = app.activeDocument;
 
+function writeFatalReport(message) {
+    var fatal = new File(spec.reportPath);
+    fatal.encoding = 'UTF-8';
+    if (fatal.open('w')) {
+        fatal.write(['class=' + spec.className, 'requested=' + spec.regions.length, 'fatal=' + message].join('\n'));
+        fatal.close();
+    }
+}
+
 function color(hex) {
     var value = new SolidColor();
     value.rgb.red = parseInt(hex.substr(1, 2), 16);
@@ -101,6 +110,7 @@ function applyColorOverlay(layer, hex) {
     executeAction(charIDToTypeID('setd'), desc, DialogModes.NO);
 }
 
+try {
 var helperGroup = groupByName('选区辅助');
 for (var g = 0; g < doc.layerSets.length; g++) doc.layerSets[g].visible = doc.layerSets[g] == helperGroup;
 for (var h = 0; h < helperGroup.layers.length; h++) helperGroup.layers[h].visible = false;
@@ -108,6 +118,8 @@ var helper = findLayer(helperGroup, spec.helper);
 if (!helper) throw new Error('Missing helper layer: ' + spec.helper);
 helper.visible = true;
 app.currentTool = 'magicWandTool';
+var existingFill = findLayer(doc, spec.layerName);
+if (existingFill && existingFill.typename == 'ArtLayer') existingFill.remove();
 var fill = doc.artLayers.add();
 fill.name = spec.layerName;
 var reportLines = ['class=' + spec.className, 'requested=' + spec.regions.length];
@@ -146,7 +158,7 @@ for (var p = 0; p < spec.regions.length; p++) {
     try { doc.selection.deselect(); } catch (ignore) {}
 }
 app.purge(PurgeTarget.HISTORYCACHES);
-if (acceptedCount > 0) {
+if (acceptedCount > 0 || spec.keepEmptyLayer) {
     applyColorOverlay(fill, spec.color);
     fill.move(groupByName(spec.group), ElementPlacement.INSIDE);
     if (spec.textureLayer) {
@@ -169,6 +181,11 @@ var report = new File(spec.reportPath);
 report.encoding = 'UTF-8';
 if (report.open('w')) {
     reportLines.push('accepted=' + acceptedCount);
+    reportLines.push('completed=true');
     report.write(reportLines.join('\n'));
     report.close();
+}
+} catch (fatalError) {
+    writeFatalReport(fatalError.message);
+    throw fatalError;
 }

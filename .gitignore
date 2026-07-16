@@ -15,6 +15,7 @@ __pycache__/
 .cad-inspect/
 *.plot.scr
 *.plot.log
+plot.log
 
 # Editor and operating-system files
 .DS_Store

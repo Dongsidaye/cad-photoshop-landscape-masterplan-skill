@@ -171,3 +171,19 @@
 - Worst case: arbitrary AutoLISP commands execute with the desktop user's permissions and can read or modify accessible project files.
 - Existing exploit/path: replace `inspect_dwg.lsp` or `prepare_plot.lsp` in a writable checkout before the job starts.
 - Mitigation: keep the repository private, restrict write access, review Git status before production runs, and execute only resolved LISP paths inside the checked skill directory. Signed release artifacts would further reduce this risk.
+
+## 21. Aggregate ink-bounds false alignment failure
+
+- Risk: a sparse semantic layer and dense base linework have different nontransparent pixel bounds even when their PDF coordinates are perfectly registered.
+- Trigger: the base contains geometry near the plot edge while a building, texture, or helper layer contains only interior geometry plus the common frame.
+- Worst case: Photoshop rejects every sparse layer, and an operator may be tempted to paste or nudge it manually to bypass QA.
+- Existing exploit/path: adding one valid line near a page edge changes the aggregate layer bounds and forces a false failure.
+- Mitigation: validate identical PDF page boxes, rotation, 600 dpi canvas dimensions, direct layer duplication, and the declared common frame. Record aggregate content bounds for diagnostics only; never use them as the registration equality test.
+
+## 22. Texture-mask transaction rollback
+
+- Risk: a valid class fill and an optional CAD texture mask are created in one long Photoshop transaction.
+- Trigger: Photoshop reports that the `Mk` layer-mask command is unavailable for the imported texture layer after hundreds of Magic Wand regions have already passed.
+- Worst case: the class report is lost and the whole selection pass must run again even though only the decorative texture mask failed.
+- Existing exploit/path: change the texture layer type or active channel so mask creation is unavailable at the final step.
+- Mitigation: save semantic fills independently, then place already-isolated CAD texture PDFs in their semantic groups during finalization. Treat any additional texture masking as a separate recoverable operation.

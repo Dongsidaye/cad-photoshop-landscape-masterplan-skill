@@ -9,6 +9,10 @@
     "plot_style": "monochrome.ctb"
   },
   "roles": {
+    "site_boundary": {
+      "exact": ["0-红线"],
+      "patterns": ["(^|-)红线$", "^00-地块线$"]
+    },
     "base_lineart": {
       "required": true,
       "exact": ["0", "1-跑道图案", "1-铺装边界", "1-铺装分隔", "1-排水线", "0-建筑轮廓线", "1-构筑物（墙体）", "1-草坪边界"],

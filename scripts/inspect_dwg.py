@@ -5,7 +5,7 @@ import argparse
 import hashlib
 from pathlib import Path
 
-from _common import read_text_auto, run_accoreconsole, script_path, write_json
+from _common import read_text_auto, run_accoreconsole, script_path, trust_lisp_directory, write_json
 
 
 def sha256_file(path: Path) -> str:
@@ -35,9 +35,10 @@ def main() -> None:
     scr.write_text(
         "\n".join([
             "FILEDIA", "0", "CMDDIA", "0",
+            trust_lisp_directory(lisp),
             f'(load "{script_path(lisp)}")',
             f'(cpv2-inspect "{script_path(tsv)}" "{args.frame_layer}")',
-            "_.QUIT", "_N", "",
+            "_.QUIT", "_Y", "",
         ]),
         encoding="utf-8",
     )
@@ -47,6 +48,7 @@ def main() -> None:
 
     frame = None
     layers: list[str] = []
+    layer_details: list[dict[str, object]] = []
     media: list[str] = []
     hatches: list[dict[str, object]] = []
     for raw in read_text_auto(tsv).splitlines():
@@ -57,6 +59,13 @@ def main() -> None:
             frame = [float(value) for value in parts[1:5]]
         elif parts[0] == "LAYER" and len(parts) >= 2:
             layers.append(parts[1])
+            layer_details.append({
+                "name": parts[1],
+                "flags": int(parts[2]) if len(parts) >= 3 else 0,
+                "plot": bool(int(parts[3])) if len(parts) >= 4 else True,
+                "entity_count": int(parts[4]) if len(parts) >= 5 else None,
+                "frame_entity_count": int(parts[5]) if len(parts) >= 6 else None,
+            })
         elif parts[0] == "MEDIA" and len(parts) >= 2:
             media.append(parts[1])
         elif parts[0] == "HATCH" and len(parts) >= 5:
@@ -74,6 +83,7 @@ def main() -> None:
         "frame_layer": args.frame_layer,
         "frame": frame,
         "layers": sorted(set(layers), key=str.casefold),
+        "layer_details": sorted(layer_details, key=lambda item: str(item["name"]).casefold()),
         "hatches": hatches,
         "pdf_media": media,
     })

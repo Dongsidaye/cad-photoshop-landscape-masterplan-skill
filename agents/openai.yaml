@@ -1,4 +1,4 @@
 interface:
-  display_name: "CAD 景观彩平 V2"
+  display_name: "CAD-Photoshop Landscape Masterplan"
   short_description: "从 DWG 生成对齐、分层且可复用材质的景观彩平 PSD"
   default_prompt: "使用 CAD 景观彩平 V2：先扫描当前 DWG 的全部图层，向我确认基础完整线稿和需要单独导出的图层；确认 layer-plan 后，再以 0000-tukuang 打印原生 PDF，在 Photoshop 中用魔棒生成建筑、硬质、草坪、灌木和水体蒙版，并输出 A1 600dpi 分层 PSD。"

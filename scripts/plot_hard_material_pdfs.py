@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-from _common import run_accoreconsole, script_path
+from _common import run_accoreconsole, script_path, trust_lisp_directory
 from plot_master_pdf import choose_a1_media
 
 
@@ -42,11 +42,12 @@ def main() -> None:
         styles = hard["materials"][name]["styles"]
         lines = [
             "FILEDIA", "0", "CMDDIA", "0", "BACKGROUNDPLOT", "0", "TILEMODE", "1",
+            trust_lisp_directory(prep),
             f'(load "{script_path(prep)}")', f'(load "{script_path(isolator)}")', "(cpv2-prepare-plot)",
             f'(cpv2-isolate-hatch-styles "{source_layer}" "0000-tukuang" \'{lisp_list(styles)})',
             "_.-PLOT", "_Y", "Model", args.device, media, "M", orientation, "N", "W",
             f"{xmin},{ymin}", f"{xmax},{ymax}", "F", "C", "Y", args.plot_style,
-            "N", "A", str(output), "Y", "Y", "(cpv2-restore-hatch-styles)", "_.QUIT", "_N", "",
+            "N", "A", str(output), "Y", "Y", "(cpv2-restore-hatch-styles)", "_.QUIT", "_Y", "",
         ]
         script.write_text("\n".join(lines) + "\n", encoding="utf-8")
         run_accoreconsole(Path(manifest["dwg"]), script, args.accoreconsole, args.timeout)

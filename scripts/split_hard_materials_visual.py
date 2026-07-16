@@ -102,6 +102,7 @@ def main() -> None:
     class_names = ("hard_light", "hard_medium", "hard_dark")
     base = dict(classification["classes"]["hard"])
     groups = {name: [] for name in class_names}
+    region_materials: list[tuple[int, str]] = []
     for index, (region, _, score, coverage) in enumerate(records):
         material = class_names[int(ranks[int(assignments[index])])]
         item = dict(region)
@@ -109,6 +110,7 @@ def main() -> None:
         item["visual_texture_score"] = round(score, 5)
         item["visual_texture_coverage"] = round(coverage, 6)
         groups[material].append(item)
+        region_materials.append((records[index][1], material))
 
     classification["classes"]["hard"] = dict(base, points=[], regions=[])
     for name in class_names:
@@ -120,15 +122,21 @@ def main() -> None:
         "counts": {name: len(groups[name]) for name in class_names},
     }
 
-    preview = Image.open(raster["roles"]["select_all"]["png"]).convert("RGB").crop((x0, y0, x1, y1))
-    draw = ImageDraw.Draw(preview)
+    preview = Image.open(classification["preview"]).convert("RGB")
+    if preview.size != (labels.shape[1], labels.shape[0]):
+        raise RuntimeError(f"Classification preview size {preview.size} does not match closure labels {(labels.shape[1], labels.shape[0])}")
+    pixels = np.asarray(preview).copy()
     colors = {"hard_light": (212, 213, 208), "hard_medium": (167, 169, 162), "hard_dark": (115, 118, 111)}
-    for name, items in groups.items():
-        for item in items:
+    for label, material in region_materials:
+        pixels[labels == label] = colors[material]
+    preview = Image.fromarray(pixels, mode="RGB")
+    draw = ImageDraw.Draw(preview)
+    for name, group in classification["classes"].items():
+        for item in group.get("regions", []):
             sx, sy = item["seed_600dpi"]
             x = int(sx / scale - x0)
             y = int(sy / scale - y0)
-            draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill=colors[name])
+            draw.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(20, 20, 20))
     Path(args.output).resolve().write_text(json.dumps(classification, ensure_ascii=False, indent=2), encoding="utf-8")
     preview.save(args.preview, quality=95)
     print(args.output)

@@ -22,6 +22,7 @@ def main() -> None:
     parser.add_argument("--thin-manifest")
     parser.add_argument("--overlay-manifest")
     parser.add_argument("--output-dir")
+    parser.add_argument("--workspace-role", choices=["building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper"])
     args = parser.parse_args()
 
     text = Path(args.template).read_text(encoding="utf-8")
@@ -56,13 +57,13 @@ def main() -> None:
         mapping = {
             "building": {"group": "建筑", "layer": "建筑填色", "texture": None, "opacity": 0},
             "hard": {"group": "硬质", "layer": "硬质填色", "texture": "CAD-铺装排版纹理", "opacity": 55},
-            "hard_light": {"group": "硬质/浅灰铺装", "layer": "浅灰铺装填色", "texture": "CAD-铺装浅灰纹理", "opacity": 24},
-            "hard_medium": {"group": "硬质/中灰铺装", "layer": "中灰铺装填色", "texture": "CAD-铺装中灰纹理", "opacity": 24},
-            "hard_dark": {"group": "硬质/深灰铺装", "layer": "深灰铺装填色", "texture": "CAD-铺装深灰纹理", "opacity": 24},
+            "hard_light": {"group": "硬质/浅灰铺装", "layer": "浅灰铺装填色", "texture": None, "opacity": 0},
+            "hard_medium": {"group": "硬质/中灰铺装", "layer": "中灰铺装填色", "texture": None, "opacity": 0},
+            "hard_dark": {"group": "硬质/深灰铺装", "layer": "深灰铺装填色", "texture": None, "opacity": 0},
             "runway": {"group": "塑胶", "layer": "跑道塑胶填色", "texture": "CAD-跑道图案纹理", "opacity": 34},
             "green": {"group": "绿化", "layer": "绿化基础填色", "texture": "CAD-等高线草灌纹理", "opacity": 38},
-            "lawn": {"group": "绿化", "layer": "草坪填色", "texture": "CAD-草坪纹理", "opacity": 26},
-            "shrub": {"group": "绿化", "layer": "灌木填色", "texture": "CAD-灌木纹理", "opacity": 34},
+            "lawn": {"group": "绿化", "layer": "草坪填色", "texture": None, "opacity": 0},
+            "shrub": {"group": "绿化", "layer": "灌木填色", "texture": None, "opacity": 0},
             "water": {"group": "水体", "layer": "水体填色", "texture": "CAD-水景铺装纹理", "opacity": 45},
         }
         item = mapping[args.class_name]
@@ -128,6 +129,30 @@ def main() -> None:
         if spec["buildingPdf"]: spec["buildingPdf"] = spec["buildingPdf"].replace("\\", "/")
         if spec["runwayPdf"]: spec["runwayPdf"] = spec["runwayPdf"].replace("\\", "/")
         text = text.replace("__OVERLAY_SPEC__", json.dumps(spec, ensure_ascii=False))
+    if "__WORKSPACE_IMPORT_SPEC__" in text:
+        if not args.job or not args.workspace_role:
+            raise SystemExit("--job and --workspace-role are required by this template")
+        job_data = json.loads(Path(args.job).read_text(encoding="utf-8"))
+        mapping = {
+            "building_first_floor": (job_data["pdfs"].get("building_first_floor"), "CAD-建筑首层", "CAD线稿", True, True, False),
+            "texture_hard": (job_data["pdfs"].get("texture_hard"), "CAD-铺装排版纹理", "硬质", False, True, False),
+            "texture_runway": (job_data["pdfs"].get("texture_runway"), "CAD-跑道图案纹理", "塑胶", False, True, False),
+            "texture_green": (job_data["pdfs"].get("texture_green"), "CAD-等高线草灌纹理", "绿化", False, True, False),
+            "texture_water": (job_data["pdfs"].get("texture_water"), "CAD-水景铺装纹理", "水体", False, True, False),
+            "magic_wand_helper": (job_data.get("magic_wand_helper"), "魔棒辅助-统一闭合边界", "选区辅助", False, False, True),
+        }
+        path, name, group, visible, antialias, save_workspace = mapping[args.workspace_role]
+        spec = {
+            "role": args.workspace_role,
+            "path": path,
+            "name": name,
+            "group": group,
+            "visible": visible,
+            "antiAlias": antialias,
+            "saveWorkspace": save_workspace,
+            "marker": str((Path(job_data["workspace_psd"]).parent / f"photoshop-import-{args.workspace_role}.done").resolve()).replace("\\", "/"),
+        }
+        text = text.replace("__WORKSPACE_IMPORT_SPEC__", json.dumps(spec, ensure_ascii=False))
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(text, encoding="utf-8")

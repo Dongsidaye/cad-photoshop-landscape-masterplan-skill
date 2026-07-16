@@ -1,0 +1,13 @@
+app.displayDialogs = DialogModes.NO;
+var file = new File(__JOB_PATH__);
+file.encoding = 'UTF-8';
+file.open('r');
+var job = eval('(' + file.read() + ')');
+file.close();
+if (!new File(job.workspace_psd).exists) throw new Error('Workspace PSD does not exist: ' + job.workspace_psd);
+app.open(new File(job.workspace_psd));
+var marker = new File(job.workspace_open_done);
+marker.encoding = 'UTF-8';
+marker.open('w');
+marker.writeln('ok=true');
+marker.close();

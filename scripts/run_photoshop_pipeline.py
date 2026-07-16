@@ -6,7 +6,7 @@ import json
 import time
 from pathlib import Path
 
-from photoshop_mcp_client import execute_script
+from photoshop_mcp_client import PhotoshopMcpSession
 
 
 def wait_for(path: Path, started: float, timeout: int) -> None:
@@ -18,15 +18,32 @@ def wait_for(path: Path, started: float, timeout: int) -> None:
     raise TimeoutError(f"Photoshop did not create {path} within {timeout} seconds")
 
 
-def submit(script: Path, marker: Path, timeout: int) -> None:
+def submit(session: PhotoshopMcpSession, script: Path, marker: Path, timeout: int) -> None:
     marker.unlink(missing_ok=True)
     started = time.time()
     try:
-        execute_script(script, timeout=90)
-    except (RuntimeError, TimeoutError):
+        result = session.execute(script, timeout=90)
+        if isinstance(result, dict) and result.get("isError"):
+            if "Script execution timeout" not in str(result):
+                raise RuntimeError(f"Photoshop MCP rejected {script.name}: {result}")
+    except TimeoutError:
         # Photoshop MCP has a short transport timeout; JSX continues in Photoshop.
         pass
+    except RuntimeError:
+        if marker.exists() and marker.stat().st_mtime >= started - 1:
+            return
+        raise
     wait_for(marker, started, timeout)
+
+
+def classification_completed(report: Path) -> bool:
+    if not report.exists():
+        return False
+    try:
+        lines = report.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return False
+    return any(line.startswith("accepted=") for line in lines)
 
 
 def main() -> None:
@@ -34,6 +51,8 @@ def main() -> None:
     parser.add_argument("--job", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--step-timeout", type=int, default=1800)
+    parser.add_argument("--resume-workspace", action="store_true")
+    parser.add_argument("--resume-finalize", action="store_true")
     args = parser.parse_args()
 
     job_path = Path(args.job).resolve()
@@ -43,13 +62,24 @@ def main() -> None:
     reports.mkdir(parents=True, exist_ok=True)
 
     skill_root = Path(__file__).resolve().parents[1]
-    execute_script(skill_root / "assets" / "close_all_without_saving.jsx")
-    submit(output / "photoshop-open-workspace.jsx", Path(job["workspace_psd"]), args.step_timeout)
-    for class_name in ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water"):
-        submit(output / f"photoshop-apply-{class_name}.jsx", reports / f"{class_name}.txt", args.step_timeout)
-    if job.get("reference_psd"):
-        submit(output / "photoshop-apply-reference-styles.jsx", Path(job["style_done"]), args.step_timeout)
-    submit(output / "photoshop-finalize.jsx", Path(job["preview_jpg"]), args.step_timeout)
+    with PhotoshopMcpSession(timeout=90) as session:
+        session.execute(skill_root / "assets" / "close_all_without_saving.jsx", timeout=90)
+        if args.resume_workspace or args.resume_finalize:
+            submit(session, output / "photoshop-resume-workspace.jsx", Path(job["workspace_open_done"]), args.step_timeout)
+        else:
+            submit(session, output / "photoshop-open-workspace.jsx", Path(job["workspace_open_done"]), args.step_timeout)
+            for role in ("building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper"):
+                submit(session, output / f"photoshop-import-{role}.jsx", output / f"photoshop-import-{role}.done", args.step_timeout)
+        if not args.resume_finalize:
+            for class_name in ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water"):
+                report = reports / f"{class_name}.txt"
+                if args.resume_workspace and classification_completed(report):
+                    print(f"Skipping completed Photoshop class: {class_name}")
+                    continue
+                submit(session, output / f"photoshop-apply-{class_name}.jsx", report, args.step_timeout)
+        if job.get("reference_psd"):
+            submit(session, output / "photoshop-apply-reference-styles.jsx", Path(job["style_done"]), args.step_timeout)
+        submit(session, output / "photoshop-finalize.jsx", Path(job["preview_jpg"]), args.step_timeout)
     print(job["final_psd"])
 
 

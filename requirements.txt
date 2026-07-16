@@ -1,0 +1,6 @@
+numpy
+Pillow
+PyMuPDF
+pikepdf
+reportlab
+scipy

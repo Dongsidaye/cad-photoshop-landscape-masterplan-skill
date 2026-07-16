@@ -1,5 +1,33 @@
 # Adversarial Review
 
+## AutoLISP trusted paths
+
+- Risk: AutoCAD Core Console can refuse bundled LISP files when the skill directory is not already trusted, leaving the inspection or plot command undefined while the process still exits with code 0.
+- Trigger: `SECURELOAD` is enabled and the skill is installed outside AutoCAD's configured trusted directories.
+- Worst case: no layer manifest or PDF is produced, or a stale artifact is mistaken for a new result.
+- Mitigation: add only the bundled LISP directory to `TRUSTEDPATHS` for the isolated Core Console process, retain `SECURELOAD`, write a UTF-8 console log beside every generated script, and still require the expected output file to exist.
+
+## Source DWG mutation
+
+- Risk: Core Console commands change drawing or system state and a localized quit prompt saves those changes back to the user's source DWG.
+- Trigger: a script opens the original file directly and answers the discard prompt incorrectly, or exits at end-of-file while the drawing remains modified.
+- Worst case: the validation workflow changes project data, invalidates its own revision fingerprint, or leaves a misleading `.bak` beside the drawing.
+- Mitigation: operate only on a uniquely named sibling copy so relative Xrefs still resolve, explicitly confirm discard on quit, remove only the generated copy and its sidecars, and hash the untouched source before plotting.
+
+## Empty or out-of-frame requested layers
+
+- Risk: a user-confirmed layer exists in the DWG table but AutoCAD omits it from the layered PDF because it is empty or has no objects inside `0000-tukuang`.
+- Trigger: project templates retain unused layers, or design annotations exist only outside the final plot frame.
+- Worst case: the pipeline either aborts unnecessarily or silently claims the layer was exported.
+- Mitigation: record total and frame-intersecting entity counts during inspection; omit only layers with zero frame entities, write them to `skipped-semantic-layers.json`, and fail when a missing PDF layer may contain in-frame geometry.
+
+## Plot-frame exterior classified as landscape
+
+- Risk: closed roads, neighboring parcels, or annotation rectangles inside the A1 frame receive the green fallback even though they are outside the project site.
+- Trigger: `0000-tukuang` is larger than the design redline and semantic evidence is absent in exterior closed regions.
+- Worst case: large off-site areas become lawn or paving and dominate the final plan.
+- Mitigation: export a hidden `site_boundary` role, choose its largest closed interior, add the same boundary to the unified Magic Wand helper, and reject classified regions whose area is not predominantly inside that mask.
+
 ## 1. Internal selection leakage
 
 - Trigger: an open CAD boundary joins two internal regions but the merged selection does not touch the page edge.
@@ -111,3 +139,35 @@
 - Worst result: building labels are silently omitted or an unrelated floor is overlaid.
 - Exploit/path: a broad `建筑` regex matches an elevation or annotation layer.
 - Mitigation: use `0-建筑首层` as the canonical role, allow only explicit compatibility aliases, and record the resolved source layer in the semantic manifest.
+
+## 17. Reference PSD memory exhaustion
+
+- Risk: the target A1/600dpi PSD and a multi-gigabyte reference PSD must coexist while Photoshop copies Layer Effects.
+- Trigger: the reference contains many hidden pixel layers, smart objects, channels, or compatibility composites and Photoshop scratch space is limited.
+- Worst case: Photoshop aborts after all Magic Wand classes were computed, or the user repeats the full CAD pipeline and loses hours.
+- Existing exploit/path: supplying an intentionally oversized or corrupt reference PSD can force repeated out-of-memory failures.
+- Mitigation: save the workspace after every completed class, use `--resume-finalize`, and prefer a lightweight style-only PSD that keeps only the seven required source paths.
+
+## 18. Visual three-gray semantic ambiguity
+
+- Risk: paving-line density is a visual feature, not proof of the intended material tone.
+- Trigger: a dark material uses a sparse large-format hatch, a light material uses a dense small-format hatch, or multiple scales share one pattern.
+- Worst case: geometry remains perfectly aligned while light, medium, and dark material styles are systematically swapped.
+- Existing exploit/path: a single additional dense hatch can move the three cluster centers and silently relabel many regions.
+- Mitigation: retain cluster centers and the three-gray preview, require design review before final acceptance, and switch to explicit Hatch-style mapping whenever CAD metadata is reliable.
+
+## 19. Stale resume reports
+
+- Risk: `--resume-workspace` treats a completed class report as evidence that the corresponding fill already exists in the saved workspace.
+- Trigger: reports are copied from another run, the workspace is manually replaced, or a user edits output files independently.
+- Worst case: a class is skipped and disappears from the final PSD even though the command reports a successful resume.
+- Existing exploit/path: placing a text file containing `accepted=` under the expected report name can force a class to be skipped.
+- Mitigation: use a unique output directory per DWG revision, keep workspace and reports together, and inspect the layer tree before resuming. A future version should bind reports to the workspace hash.
+
+## 20. Trusted AutoLISP directory injection
+
+- Risk: the workflow adds the bundled LISP directory to AutoCAD trusted paths for the Core Console session.
+- Trigger: another local process can modify repository LISP files between source review and execution.
+- Worst case: arbitrary AutoLISP commands execute with the desktop user's permissions and can read or modify accessible project files.
+- Existing exploit/path: replace `inspect_dwg.lsp` or `prepare_plot.lsp` in a writable checkout before the job starts.
+- Mitigation: keep the repository private, restrict write access, review Git status before production runs, and execute only resolved LISP paths inside the checked skill directory. Signed release artifacts would further reduce this risk.

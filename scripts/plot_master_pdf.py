@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from _common import run_accoreconsole, script_path
+from _common import run_accoreconsole, script_path, trust_lisp_directory
 
 
 def sha256_file(path: Path) -> str:
@@ -58,10 +58,11 @@ def main() -> None:
     script = output.with_suffix(".plot.scr")
     lines = [
         "FILEDIA", "0", "CMDDIA", "0", "BACKGROUNDPLOT", "0", "TILEMODE", "1",
+        trust_lisp_directory(prep_lisp),
         f'(load "{script_path(prep_lisp)}")', "(cpv2-prepare-plot)",
         "_.-PLOT", "_Y", "Model", args.device, media, "M", orientation, "N", "W",
         f"{xmin},{ymin}", f"{xmax},{ymax}", "F", "C", "Y", args.plot_style,
-        "Y" if args.plot_lineweights else "N", "A", str(output), "Y", "Y",
+        "Y" if args.plot_lineweights else "N", "A", str(output), "Y", "Y", "_.QUIT", "_Y", "",
     ]
     script.write_text("\n".join(lines) + "\n", encoding="utf-8")
     run_accoreconsole(dwg, script, args.accoreconsole, args.timeout)

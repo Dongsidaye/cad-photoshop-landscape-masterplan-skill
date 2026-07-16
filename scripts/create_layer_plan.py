@@ -23,6 +23,44 @@ EXPORT_META = {
 PIPELINE_REQUIRED_EXPORTS = {"select_all", "select_building", "select_hard", "select_green"}
 
 
+def markdown_cell(value: object) -> str:
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def write_review(path: Path, plan: dict) -> Path:
+    review = path.with_suffix(".md")
+    lines = [
+        "# CAD 图层导出确认单",
+        "",
+        f"- DWG: `{plan['dwg']}`",
+        f"- 状态: `{plan['status']}`",
+        f"- 对齐图框: `{plan['frame_layer']}`",
+        f"- 图层总数: {len(plan['all_open_dwg_layers'])}",
+        "",
+        "## 基础完整线稿",
+        "",
+    ]
+    lines.extend(f"- `{markdown_cell(layer)}`" for layer in plan["base_lineart"]["layers"])
+    lines.extend(["", "## 单独导出与辅助线稿", "", "| Role | 名称 | 必需 | 启用 | 图层 |", "|---|---|---:|---:|---|"])
+    for item in plan["individual_exports"]:
+        layer_text = "<br>".join(f"`{markdown_cell(layer)}`" for layer in item["layers"]) or "（未配置）"
+        lines.append(
+            f"| `{markdown_cell(item['role'])}` | {markdown_cell(item['label'])} | "
+            f"{'是' if item['required_for_pipeline'] else '否'} | {'是' if item['enabled'] else '否'} | {layer_text} |"
+        )
+    lines.extend(["", "## 当前 DWG 全部图层", ""])
+    lines.extend(f"{index}. `{markdown_cell(layer)}`" for index, layer in enumerate(plan["all_open_dwg_layers"], 1))
+    lines.extend(["", "## 未解析的默认图层", ""])
+    if plan["unresolved_required_roles"]:
+        for item in plan["unresolved_required_roles"]:
+            lines.append(f"- `{markdown_cell(item['role'])}`: {', '.join(f'`{markdown_cell(name)}`' for name in item['missing'])}")
+    else:
+        lines.append("- 无")
+    lines.extend(["", "> 修改 JSON 确认单中的 layers/enabled 后，将 status 改为 confirmed；Markdown 文件仅用于阅读。", ""])
+    review.write_text("\n".join(lines), encoding="utf-8")
+    return review
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Create the user-confirmed CAD layer export plan.")
     parser.add_argument("--manifest", required=True)
@@ -73,7 +111,9 @@ def main() -> None:
     output = Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    review = write_review(output, plan)
     print(output)
+    print(review)
 
 
 if __name__ == "__main__":

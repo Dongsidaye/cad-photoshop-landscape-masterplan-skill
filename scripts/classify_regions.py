@@ -44,12 +44,36 @@ def enclosed_mask(line_mask, ndimage, np, minimum_area=100):
     return keep[labels]
 
 
+def dashed_site_mask(line_mask, ndimage, np):
+    boundary = line_mask.copy()
+    margin = max(4, int(min(boundary.shape) * 0.003))
+    boundary[:margin, :] = False
+    boundary[-margin:, :] = False
+    boundary[:, :margin] = False
+    boundary[:, -margin:] = False
+    structure = ndimage.generate_binary_structure(2, 2)
+    frame_area = boundary.shape[0] * boundary.shape[1]
+    for radius in (2, 4, 8, 12, 16, 24, 32, 48):
+        joined = ndimage.binary_dilation(boundary, structure=structure, iterations=radius)
+        filled = ndimage.binary_fill_holes(joined)
+        candidates, count = ndimage.label(filled, structure=ndimage.generate_binary_structure(2, 1))
+        if not count:
+            continue
+        areas = np.bincount(candidates.ravel(), minlength=count + 1)
+        for label_id in np.argsort(areas[1:])[::-1] + 1:
+            ratio = float(areas[label_id]) / float(frame_area)
+            if 0.10 <= ratio <= 0.90:
+                return candidates == int(label_id), radius, ratio
+    raise RuntimeError("site_boundary did not form a plausible closed interior after dashed-line repair")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Classify closed CAD regions from semantic evidence rasters.")
     parser.add_argument("--raster-manifest", required=True)
     parser.add_argument("--config", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--preview", required=True)
+    parser.add_argument("--magic-wand-helper")
     args = parser.parse_args()
 
     np, Image, ImageDraw, ndimage = load_deps()
@@ -73,6 +97,13 @@ def main() -> None:
     free = ~boundary
     labels, count = ndimage.label(free, structure=ndimage.generate_binary_structure(2, 1))
     areas = np.bincount(labels.ravel(), minlength=count + 1)
+
+    site_mask = None
+    site_repair = None
+    if "site_boundary" in roles:
+        site_gray = read_gray(roles["site_boundary"]["png"], np, Image)[y0:y1, x0:x1]
+        site_mask, site_radius, site_ratio = dashed_site_mask(site_gray < line_threshold, ndimage, np)
+        site_repair = {"closing_radius_analysis_px": site_radius, "area_ratio": round(site_ratio, 6)}
 
     # Anything connected to the crop edge is outside the registration frame.
     edge_labels = set(np.unique(np.concatenate((labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]))).tolist())
@@ -134,6 +165,10 @@ def main() -> None:
             continue
         sy, sx = sl
         local = labels[sy, sx] == label_id
+        if site_mask is not None:
+            site_overlap = int((site_mask[sy, sx] & local).sum()) / float(max(area, 1))
+            if site_overlap < 0.5:
+                continue
         raw_counts = {name: int(values[label_id]) for name, values in counts.items()}
         densities = {name: raw_counts[name] / float(max(area, 1)) for name in raw_counts}
 
@@ -192,6 +227,46 @@ def main() -> None:
         draw.ellipse((sxp - 2, syp - 2, sxp + 2, syp + 2), fill=(20, 20, 20))
     preview.save(args.preview, quality=95)
 
+    magic_wand_helper = None
+    if args.magic_wand_helper:
+        import io
+        import fitz
+        from reportlab.lib.utils import ImageReader
+        from reportlab.pdfgen import canvas
+
+        Image.MAX_IMAGE_PIXELS = None
+
+        select_pdf = fitz.open(roles["select_all"]["pdf"])
+        media_box = select_pdf[0].rect
+        select_pdf.close()
+        target_width = int(round(media_box.width * 600.0 / 72.0))
+        target_height = int(round(media_box.height * 600.0 / 72.0))
+        helper_pixels = np.full(closure.shape, 255, dtype=np.uint8)
+        helper_pixels[y0:y1, x0:x1][boundary] = 0
+        magic_wand_helper = str(Path(args.magic_wand_helper).resolve())
+        helper_image = Image.fromarray(helper_pixels, mode="L").convert("1").resize(
+            (target_width, target_height),
+            Image.Resampling.NEAREST,
+        )
+        stream = io.BytesIO()
+        helper_image.save(stream, format="PNG", optimize=True)
+        helper_pdf = canvas.Canvas(
+            magic_wand_helper,
+            pagesize=(media_box.width, media_box.height),
+            pageCompression=1,
+            pdfVersion=(1, 4),
+        )
+        helper_pdf.drawImage(
+            ImageReader(io.BytesIO(stream.getvalue())),
+            0,
+            0,
+            width=media_box.width,
+            height=media_box.height,
+            preserveAspectRatio=False,
+        )
+        helper_pdf.showPage()
+        helper_pdf.save()
+
     classes = {}
     helper = "魔棒辅助-统一闭合边界"
     for semantic in ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water"):
@@ -211,11 +286,14 @@ def main() -> None:
         "scale": scale,
         "canvas_analysis_px": raster["size"],
         "registration_bbox_analysis_px": [x0, y0, x1, y1],
+        "site_boundary_role": "site_boundary" if site_mask is not None else None,
+        "site_boundary_repair": site_repair,
         "region_count": len(region_items),
         "unknown_count": len(unknown),
         "classes": classes,
         "unknown": unknown,
-        "preview": str(Path(args.preview).resolve())
+        "preview": str(Path(args.preview).resolve()),
+        "magic_wand_helper": magic_wand_helper
     }
     output = Path(args.output).resolve()
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")

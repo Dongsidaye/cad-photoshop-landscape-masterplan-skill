@@ -112,25 +112,40 @@ var fill = doc.artLayers.add();
 fill.name = spec.layerName;
 var reportLines = ['class=' + spec.className, 'requested=' + spec.regions.length];
 var acceptedCount = 0;
+app.purge(PurgeTarget.HISTORYCACHES);
 for (var p = 0; p < spec.regions.length; p++) {
     var region = spec.regions[p];
     try {
-        doc.activeLayer = helper;
-        magicWand(region.seed_600dpi);
-        var actual = selectionBounds();
-        var valid = closeBounds(actual, region.bounds_600dpi, spec.bounds_tolerance);
-        reportLines.push(region.id + '=' + (valid ? 'accepted' : 'rejected') + ';actual=' + actual.join(',') + ';expected=' + region.bounds_600dpi.join(','));
+        var offsets = [[0,0], [0,-4], [0,4], [-4,0], [4,0], [0,-8], [0,8], [-8,0], [8,0]];
+        var actual = null;
+        var valid = false;
+        var chosenOffset = offsets[0];
+        for (var attempt = 0; attempt < offsets.length; attempt++) {
+            try { doc.selection.deselect(); } catch (ignoreAttempt) {}
+            doc.activeLayer = helper;
+            var candidate = [region.seed_600dpi[0] + offsets[attempt][0], region.seed_600dpi[1] + offsets[attempt][1]];
+            magicWand(candidate);
+            actual = selectionBounds();
+            if (closeBounds(actual, region.bounds_600dpi, spec.bounds_tolerance)) {
+                valid = true;
+                chosenOffset = offsets[attempt];
+                break;
+            }
+        }
+        reportLines.push(region.id + '=' + (valid ? 'accepted' : 'rejected') + ';actual=' + (actual ? actual.join(',') : 'none') + ';expected=' + region.bounds_600dpi.join(',') + ';offset=' + chosenOffset.join(','));
         if (valid) {
             doc.activeLayer = fill;
             if (spec.fillUnderlayExpandPx > 0) doc.selection.expand(spec.fillUnderlayExpandPx);
             doc.selection.fill(color('#FFFFFF'));
             acceptedCount++;
+            if (acceptedCount % 10 == 0) app.purge(PurgeTarget.HISTORYCACHES);
         }
     } catch (error) {
         reportLines.push(region.id + '=error;' + error.message);
     }
     try { doc.selection.deselect(); } catch (ignore) {}
 }
+app.purge(PurgeTarget.HISTORYCACHES);
 if (acceptedCount > 0) {
     applyColorOverlay(fill, spec.color);
     fill.move(groupByName(spec.group), ElementPlacement.INSIDE);
@@ -149,6 +164,7 @@ if (acceptedCount > 0) {
 doc.selection.deselect();
 helper.visible = false;
 helperGroup.visible = false;
+doc.save();
 var report = new File(spec.reportPath);
 report.encoding = 'UTF-8';
 if (report.open('w')) {

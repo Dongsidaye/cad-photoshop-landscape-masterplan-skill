@@ -24,19 +24,26 @@ def main() -> None:
         raise SystemExit(f"Semantic PDFs are missing required roles: {missing}")
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    classification_data = json.loads(Path(args.classification).read_text(encoding="utf-8")) if args.classification else {}
     job = {
         "dpi": 600,
         "document_name": "Landscape_Color_Plan_MagicWand",
         "groups": config["photoshop"]["groups"],
         "colors": config["photoshop"]["colors"],
         "fill_underlay_expand_px": config["photoshop"].get("fill_underlay_expand_px", 1),
+        "magic_wand_minimum_px": max(
+            4,
+            int((config["classification"].get("boundary_close_radius", 2) + 1) * 4),
+        ),
         "pdfs": {role: item["pdf"] for role, item in semantic.items()},
         "workspace_psd": str(output_dir / "landscape_color_plan_magic_wand_workspace.psd"),
+        "workspace_open_done": str(output_dir / "photoshop-workspace-open.done"),
         "final_psd": str(output_dir / "landscape_color_plan_magic_wand_final.psd"),
         "preview_jpg": str(output_dir / "landscape_color_plan_magic_wand_preview.jpg"),
         "registration_report": str(output_dir / "photoshop-registration-report.txt"),
         "registration_preview": str(output_dir / "photoshop-registration-overlay.jpg"),
         "classification": str(Path(args.classification).resolve()) if args.classification else None,
+        "magic_wand_helper": classification_data.get("magic_wand_helper"),
         "reference_psd": str(Path(args.reference_psd).resolve()) if args.reference_psd else None,
         "reference_styles": {
             "草坪填色": "绿化/草 拷贝",

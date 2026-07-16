@@ -10,9 +10,9 @@ function readJson(path) {
     return data;
 }
 
-function openPdf(path, dpi) {
+function openPdf(path, dpi, antiAlias) {
     var options = new PDFOpenOptions();
-    options.antiAlias = true;
+    options.antiAlias = antiAlias !== false;
     options.bitsPerChannel = BitsPerChannelType.EIGHT;
     options.cropPage = CropToType.MEDIABOX;
     options.mode = OpenDocumentMode.RGB;
@@ -62,11 +62,34 @@ function copyPdfLayer(target, path, name, group, dpi) {
     return layer;
 }
 
+function copyHelperLayer(target, path, name, group, dpi) {
+    var source = openPdf(path, dpi, false);
+    if (source.width.value != target.width.value || source.height.value != target.height.value) {
+        source.close(SaveOptions.DONOTSAVECHANGES);
+        throw new Error('Magic-wand helper canvas differs from target: ' + name);
+    }
+    var layer = source.activeLayer.duplicate(target, ElementPlacement.PLACEATBEGINNING);
+    source.close(SaveOptions.DONOTSAVECHANGES);
+    app.activeDocument = target;
+    layer.name = name;
+    layer.blendMode = BlendMode.NORMAL;
+    if (group) layer.move(group, ElementPlacement.INSIDE);
+    registrationRecords.push(name + '=full-canvas-binary-helper');
+    return layer;
+}
+
 var job = readJson(__JOB_PATH__);
+var progressFile = new File(job.workspace_psd + '.progress.txt');
+progressFile.encoding = 'UTF-8';
+function progress(message) {
+    progressFile.open('a');
+    progressFile.writeln(message);
+    progressFile.close();
+}
+progress('start');
 var base = openPdf(job.pdfs.base_lineart, job.dpi);
 var width = base.width.value;
 var height = base.height.value;
-base.close(SaveOptions.DONOTSAVECHANGES);
 var doc = app.documents.add(width, height, job.dpi, job.document_name, NewDocumentMode.RGB, DocumentFill.WHITE);
 var groups = {};
 for (var i = job.groups.length - 1; i >= 0; i--) {
@@ -85,24 +108,15 @@ var hardGroups = {
     dark: addSubgroup(groups['硬质'], '深灰铺装')
 };
 
-copyPdfLayer(doc, job.pdfs.base_lineart, 'CAD-基础线稿（8图层+0000-tukuang）', groups['CAD线稿'], job.dpi);
-if (job.pdfs.building_first_floor) copyPdfLayer(doc, job.pdfs.building_first_floor, 'CAD-建筑首层', groups['CAD线稿'], job.dpi).opacity = 100;
-if (job.pdfs.texture_hard) copyPdfLayer(doc, job.pdfs.texture_hard, 'CAD-铺装排版纹理', groups['硬质'], job.dpi).visible = false;
-if (job.pdfs.texture_hard_light) copyPdfLayer(doc, job.pdfs.texture_hard_light, 'CAD-铺装浅灰纹理', hardGroups.light, job.dpi).visible = false;
-if (job.pdfs.texture_hard_medium) copyPdfLayer(doc, job.pdfs.texture_hard_medium, 'CAD-铺装中灰纹理', hardGroups.medium, job.dpi).visible = false;
-if (job.pdfs.texture_hard_dark) copyPdfLayer(doc, job.pdfs.texture_hard_dark, 'CAD-铺装深灰纹理', hardGroups.dark, job.dpi).visible = false;
-if (job.pdfs.texture_runway) copyPdfLayer(doc, job.pdfs.texture_runway, 'CAD-跑道图案纹理', groups['塑胶'], job.dpi).visible = false;
-if (job.pdfs.texture_green) copyPdfLayer(doc, job.pdfs.texture_green, 'CAD-等高线草灌纹理', groups['绿化'], job.dpi).visible = false;
-if (job.pdfs.texture_lawn) copyPdfLayer(doc, job.pdfs.texture_lawn, 'CAD-草坪纹理', groups['绿化'], job.dpi).visible = false;
-if (job.pdfs.texture_shrub) copyPdfLayer(doc, job.pdfs.texture_shrub, 'CAD-灌木纹理', groups['绿化'], job.dpi).visible = false;
-if (job.pdfs.texture_water) copyPdfLayer(doc, job.pdfs.texture_water, 'CAD-水景铺装纹理', groups['水体'], job.dpi).visible = false;
-var unifiedHelper = copyPdfLayer(doc, job.pdfs.select_all, '魔棒辅助-统一闭合边界', groups['选区辅助'], job.dpi);
-unifiedHelper.applyMinimum(4);
-unifiedHelper.visible = false;
-copyPdfLayer(doc, job.pdfs.select_building, '魔棒辅助-建筑边界', groups['选区辅助'], job.dpi).visible = false;
-copyPdfLayer(doc, job.pdfs.select_hard, '魔棒辅助-硬质边界', groups['选区辅助'], job.dpi).visible = false;
-copyPdfLayer(doc, job.pdfs.select_green, '魔棒辅助-绿化边界', groups['选区辅助'], job.dpi).visible = false;
-if (job.pdfs.select_water) copyPdfLayer(doc, job.pdfs.select_water, '魔棒辅助-水体边界', groups['选区辅助'], job.dpi).visible = false;
+app.activeDocument = base;
+var baseLayer = base.activeLayer.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+base.close(SaveOptions.DONOTSAVECHANGES);
+app.activeDocument = doc;
+baseLayer.name = 'CAD-基础线稿（8图层+0000-tukuang）';
+baseLayer.blendMode = BlendMode.MULTIPLY;
+baseLayer.move(groups['CAD线稿'], ElementPlacement.INSIDE);
+registrationBounds = pixelBounds(baseLayer);
+registrationRecords.push(baseLayer.name + '=' + registrationBounds.join(','));
 groups['选区辅助'].visible = false;
 
 var report = new File(job.registration_report);
@@ -115,8 +129,10 @@ report.writeln('registration_bounds=' + registrationBounds.join(','));
 for (var r = 0; r < registrationRecords.length; r++) report.writeln(registrationRecords[r]);
 report.close();
 
-var saveOptions = new PhotoshopSaveOptions();
-saveOptions.embedColorProfile = true;
-saveOptions.maximizeCompatibility = true;
-doc.saveAs(new File(job.workspace_psd), saveOptions, true);
+var done = new File(job.workspace_open_done);
+done.encoding = 'UTF-8';
+done.open('w');
+done.writeln('ok=true');
+done.close();
+progress('opened');
 app.currentTool = 'magicWandTool';

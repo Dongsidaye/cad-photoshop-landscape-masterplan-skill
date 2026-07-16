@@ -68,7 +68,7 @@ def main() -> None:
     if manifest_hash:
         plot_args += ["--expected-dwg-sha256", manifest_hash]
     run(*plot_args)
-    run(str(scripts / "filter_master_pdf.py"), "--master", str(master), "--resolved-layers", str(confirmed_resolved), "--output-dir", str(semantic_dir))
+    run(str(scripts / "filter_master_pdf.py"), "--master", str(master), "--resolved-layers", str(confirmed_resolved), "--manifest", str(manifest), "--output-dir", str(semantic_dir))
     if args.hard_material_mode == "hatch":
         hard_args = [str(scripts / "resolve_hard_materials.py"), "--manifest", str(manifest), "--config", str(config), "--output", str(hard_material_manifest)]
         material_plot_args = [str(scripts / "plot_hard_material_pdfs.py"), "--manifest", str(manifest), "--hard-material-manifest", str(hard_material_manifest), "--output-dir", str(hard_material_dir)]
@@ -79,7 +79,7 @@ def main() -> None:
         run(str(scripts / "inject_hard_material_pdfs.py"), "--semantic-manifest", str(semantic_manifest), "--hard-material-manifest", str(hard_material_manifest), "--pdf-dir", str(hard_material_dir))
     run(str(scripts / "verify_pdf_alignment.py"), "--master", str(master), "--semantic-manifest", str(semantic_manifest), "--output", str(alignment))
     run(str(scripts / "rasterize_semantic_pdfs.py"), "--semantic-manifest", str(semantic_manifest), "--output-dir", str(raster_dir), "--dpi", "150", "--output", str(raster_manifest))
-    run(str(scripts / "classify_regions.py"), "--raster-manifest", str(raster_manifest), "--config", str(config), "--output", str(base_classification), "--preview", str(classification_preview))
+    run(str(scripts / "classify_regions.py"), "--raster-manifest", str(raster_manifest), "--config", str(config), "--output", str(base_classification), "--preview", str(classification_preview), "--magic-wand-helper", str(output / "magic-wand-helper.pdf"))
     if args.hard_material_mode == "visual":
         classification = output / "region-classification-three-gray-visual.json"
         run(str(scripts / "split_hard_materials_visual.py"), "--classification", str(base_classification), "--raster-manifest", str(raster_manifest), "--config", str(config), "--output", str(classification), "--preview", str(output / "region-classification-three-gray-visual-preview.png"))
@@ -90,6 +90,9 @@ def main() -> None:
     run(*prepare_args)
     (output / "photoshop-classification-reports").mkdir(parents=True, exist_ok=True)
     run(str(scripts / "render_js.py"), "--template", str(assets / "photoshop_workspace_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-open-workspace.jsx"))
+    run(str(scripts / "render_js.py"), "--template", str(assets / "photoshop_resume_workspace_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-resume-workspace.jsx"))
+    for role in ("building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper"):
+        run(str(scripts / "render_js.py"), "--template", str(assets / "photoshop_import_workspace_asset_template.jsx"), "--job", str(job), "--workspace-role", role, "--output", str(output / f"photoshop-import-{role}.jsx"))
     run(str(scripts / "render_js.py"), "--template", str(assets / "finalize_photoshop_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-finalize.jsx"))
     if args.reference_psd:
         run(str(scripts / "render_js.py"), "--template", str(assets / "apply_reference_styles_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-apply-reference-styles.jsx"))

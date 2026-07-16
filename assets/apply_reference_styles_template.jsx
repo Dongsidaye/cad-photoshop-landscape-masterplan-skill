@@ -59,6 +59,26 @@ function findPath(doc, path) {
     return found;
 }
 
+function findLayerByPrefix(container, prefix) {
+    for (var i = 0; i < container.layers.length; i++) {
+        var layer = container.layers[i];
+        if (layer.name.indexOf(prefix) === 0) return layer;
+        if (layer.typename == 'LayerSet') {
+            var nested = findLayerByPrefix(layer, prefix);
+            if (nested) return nested;
+        }
+    }
+    return null;
+}
+
+function findReferenceStyle(doc, targetName, sourcePath) {
+    var source = findPath(doc, sourcePath);
+    if (source) return source;
+    // A previous skill output stores reusable effects in a hidden material
+    // library instead of preserving the original source hierarchy.
+    return findLayerByPrefix(doc, '样式-' + targetName + '-来自-');
+}
+
 function copyStyle(sourceDoc, sourceLayer, targetDoc, targetLayer) {
     app.activeDocument = sourceDoc;
     sourceDoc.activeLayer = sourceLayer;
@@ -115,7 +135,7 @@ writeReport(reportLines);
 for (var targetName in job.reference_styles) {
     if (!job.reference_styles.hasOwnProperty(targetName)) continue;
     var sourcePath = job.reference_styles[targetName];
-    var sourceLayer = findPath(reference, sourcePath);
+    var sourceLayer = findReferenceStyle(reference, targetName, sourcePath);
     var targetLayer = findLayer(target, targetName);
     if (!sourceLayer || !targetLayer) {
         reportLines.push(targetName + '=missing;source=' + sourcePath);

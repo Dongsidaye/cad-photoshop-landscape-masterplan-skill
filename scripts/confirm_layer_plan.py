@@ -31,6 +31,20 @@ def unique_existing(layers: object, available: set[str], field: str) -> list[str
     return list(dict.fromkeys(layers))
 
 
+def include_xref_equivalents(layers: list[str], supported: list[str]) -> tuple[list[str], list[str]]:
+    """Include resolved XREF layers whose post-pipe name matches a selected layer."""
+    suffixes = {name.rsplit("|", 1)[-1].casefold() for name in layers}
+    expanded = list(layers)
+    added = []
+    for candidate in supported:
+        if candidate in expanded:
+            continue
+        if candidate.rsplit("|", 1)[-1].casefold() in suffixes:
+            expanded.append(candidate)
+            added.append(candidate)
+    return expanded, added
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Validate a confirmed CAD layer export plan and produce resolved roles.")
     parser.add_argument("--manifest", required=True)
@@ -81,13 +95,24 @@ def main() -> None:
         seen_roles.add(role)
         enabled = item.get("enabled") is True
         layers = unique_existing(item.get("layers", []), available, f"individual_exports[{role}]")
+        auto_xref_layers = []
+        include_xrefs = item.get("include_xref_equivalents", role == "building_first_floor") is True
+        if enabled and include_xrefs:
+            supported = resolution.get("roles", {}).get(role, [])
+            layers, auto_xref_layers = include_xref_equivalents(layers, supported)
         if role in PIPELINE_REQUIRED_EXPORTS and not enabled:
             fail(f"required Photoshop export {role!r} cannot be disabled")
         if enabled and not layers:
             fail(f"enabled export {role!r} cannot have an empty layer list")
         if enabled:
             roles[role] = layers
-        decisions.append({"role": role, "enabled": enabled, "layers": layers})
+        decisions.append({
+            "role": role,
+            "enabled": enabled,
+            "layers": layers,
+            "include_xref_equivalents": include_xrefs,
+            "auto_included_xref_equivalents": auto_xref_layers,
+        })
     missing_required = sorted(PIPELINE_REQUIRED_EXPORTS.difference(seen_roles))
     if missing_required:
         fail(f"layer plan is missing required Photoshop exports: {missing_required}")

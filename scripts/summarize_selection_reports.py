@@ -7,6 +7,19 @@ import re
 from pathlib import Path
 
 
+CLASS_NAMES = (
+    "building",
+    "hard_light",
+    "hard_medium",
+    "hard_dark",
+    "hard",
+    "runway",
+    "lawn",
+    "shrub",
+    "water",
+)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Summarize Photoshop Magic Wand acceptance reports.")
     parser.add_argument("--reports-dir", required=True)
@@ -16,7 +29,7 @@ def main() -> None:
 
     reports = Path(args.reports_dir).resolve()
     classes = {}
-    for name in ("building", "hard", "runway", "lawn", "shrub", "water"):
+    for name in CLASS_NAMES:
         text = (reports / f"{name}.txt").read_text(encoding="utf-8")
         requested = re.search(r"^requested=(\d+)$", text, re.M)
         classes[name] = {

@@ -93,7 +93,10 @@ if (spec.saveWorkspace) {
     var saveOptions = new PhotoshopSaveOptions();
     saveOptions.embedColorProfile = true;
     saveOptions.maximizeCompatibility = true;
-    target.saveAs(new File(job.workspace_psd), saveOptions, true);
+    // Bind the active document to the workspace file. Saving as a copy leaves
+    // a newly-created Photoshop document without a path, so later doc.save()
+    // calls fail even though a PSD exists on disk.
+    target.saveAs(new File(job.workspace_psd), saveOptions, false);
     progress('saved');
 }
 

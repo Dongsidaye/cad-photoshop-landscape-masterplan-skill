@@ -89,6 +89,7 @@ def main() -> None:
             "required_for_pipeline": role in PIPELINE_REQUIRED_EXPORTS,
             "enabled": bool(layers),
             "layers": layers,
+            "include_xref_equivalents": role == "building_first_floor",
         })
 
     plan = {

@@ -44,6 +44,19 @@ def enclosed_mask(line_mask, ndimage, np, minimum_area=100):
     return keep[labels]
 
 
+def choose_stable_site_candidate(plausible):
+    """Pick the smallest repaired mask after its filled area reaches a plateau."""
+    for index, candidate in enumerate(plausible[:-1]):
+        current_ratio = candidate[2]
+        next_ratio = plausible[index + 1][2]
+        relative_growth = max(0.0, next_ratio - current_ratio) / max(current_ratio, 1e-9)
+        if relative_growth <= 0.03:
+            return candidate
+    if plausible:
+        return plausible[-1]
+    raise RuntimeError("site_boundary did not form a plausible closed interior after dashed-line repair")
+
+
 def dashed_site_mask(line_mask, ndimage, np):
     boundary = line_mask.copy()
     margin = max(4, int(min(boundary.shape) * 0.003))
@@ -53,6 +66,7 @@ def dashed_site_mask(line_mask, ndimage, np):
     boundary[:, -margin:] = False
     structure = ndimage.generate_binary_structure(2, 2)
     frame_area = boundary.shape[0] * boundary.shape[1]
+    plausible = []
     for radius in (2, 4, 8, 12, 16, 24, 32, 48):
         joined = ndimage.binary_dilation(boundary, structure=structure, iterations=radius)
         filled = ndimage.binary_fill_holes(joined)
@@ -63,8 +77,16 @@ def dashed_site_mask(line_mask, ndimage, np):
         for label_id in np.argsort(areas[1:])[::-1] + 1:
             ratio = float(areas[label_id]) / float(frame_area)
             if 0.10 <= ratio <= 0.90:
-                return candidates == int(label_id), radius, ratio
-    raise RuntimeError("site_boundary did not form a plausible closed interior after dashed-line repair")
+                site = ndimage.binary_fill_holes(candidates == int(label_id))
+                solid_ratio = float(site.sum()) / float(frame_area)
+                plausible.append((site, radius, solid_ratio))
+                break
+    # Do not accept the first merely plausible mask. Dashed outer boundaries
+    # can close before a branch or nested outline that cuts through the project
+    # core. Choose the first repair radius whose area has reached a stable
+    # plateau at the next radius; this preserves the smallest useful expansion
+    # while preventing a large artificial interior hole.
+    return choose_stable_site_candidate(plausible)
 
 
 def main() -> None:

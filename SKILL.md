@@ -5,6 +5,12 @@ description: Convert an AutoCAD landscape DWG into an aligned A1 600 dpi layered
 
 # CAD-Photoshop Landscape Masterplan - 景观彩平自动化 Skill
 
+## 选择入口
+
+用户指定 V3、对象工坊、莆田模板或中空线连续填充时，先读 [V3 说明](workflow_v3/README.md)，从 `workflow_v3` 运行。区分材质预览与 Photoshop 实际导出，保留人工确认和待核状态。图纸、门头、复核坐标与母版素材仅从本地加载。
+
+下文适用于原有的 A1 PDF 与 Photoshop 魔棒流程。
+
 从同一个 AutoCAD 原生主 PDF 构建全部交付物。只把当前 DWG 的几何用于新项目；禁止把参考彩图、参考项目像素或外部彩色蒙版作为填色结果。
 
 ## 不可破坏的约束

@@ -1,5 +1,13 @@
 # CAD-Photoshop Landscape Masterplan - 景观彩平自动化 Skill
 
+## V3 工作流
+
+[V3 操作说明与测试](workflow_v3/README.md) · [材质判定](workflow_v3/continuity.py) · [Photoshop 导出](workflow_v3/workflow.py)
+
+V3 新增对象工坊项目和 CAD 几何输入。中空线随相邻地面填满，植带沿路缘局部切分。导出时按母版组织图层，保留可编辑填充、蒙版和原生图层效果。材质复核可以独立运行。完整样式导出需要本地授权的匹配样式库和 Photoshop。
+
+## 原有 A1 PDF 与魔棒流程
+
 一套面向景观设计工作流的 Codex Skill：将 AutoCAD DWG 转换为严格对齐、可继续编辑的 A1 600 dpi 分层 Photoshop 彩平 PSD。
 
 它不把参考彩平贴到新项目上，也不依赖手工移动图层对齐。几何来自当前 DWG，所有 PDF 共享 `0000-tukuang` 图框，填色由 Photoshop 原生连续魔棒选区生成，材质只从参考 PSD 复制图层样式。

@@ -22,3 +22,7 @@ plot.log
 Thumbs.db
 *.tmp
 *.bak
+
+# Project-local installations of this skill
+/.agents/skills/cad-landscape-color-plan/
+/.claude/skills/cad-landscape-color-plan/

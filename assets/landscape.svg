@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="CAD Landscape">
+<title>CAD Landscape</title>
+<rect width="128" height="128" rx="28" fill="#113c3c"/>
+<path d="M21 30Q21 21 30 21H98Q107 21 107 30V98Q107 107 98 107H30Q21 107 21 98Z" fill="#add58a"/>
+<path d="M21 78H61Q78 78 78 61V21" stroke="#113c3c" stroke-width="21" fill="none"/>
+<path d="M20 78H61Q78 78 78 61V20" stroke="#f7e3b0" stroke-width="12" fill="none"/>
+<path d="M32 32H56V44H47V57H32Z" fill="#fffdf3" stroke="#113c3c" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="91" cy="88" r="17" fill="#4c9367" stroke="#113c3c" stroke-width="4"/>
+<path d="M91 81V95M84 88H98" stroke="#e4f4d4" stroke-width="3" stroke-linecap="round"/>
+<path d="M24 101Q34 86 46 92T67 106H28Q24 106 24 101" fill="#58b9c3"/>
+</svg>

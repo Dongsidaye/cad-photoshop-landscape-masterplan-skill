@@ -1,8 +1,19 @@
 # 景观彩平工作流 · 从 CAD 总平到可编辑 PSD
 
-把一张总平交给下一位设计师时，对方可能只想改一道绿篱、换一块铺装，或者把水景的内发光调淡一点。这套工具把**地面范围、材质判断和 Photoshop 样式**分开保存。设计师可以回到 CAD 核对边界，也可以在 PSD 中继续编辑蒙版和图层效果。
+> 从 DWG、DXF 或对象工坊项目出发，复核铺装与绿化边界，按图层标准生成带蒙版和原生效果的 Photoshop 彩平。支持 Antigravity、Codex、Claude Code 和 OpenClaw 的 Agent Skill 格式。
 
-[跑一遍庭院示例](#庭院示例) · [复核自己的图](#材质复核) · [导出分层 PSD](#分层出图) · [制作 A1 图纸](#a1-魔棒流程) · [查阅代码](#仓库导航)
+[![version V3](docs/badges/version.svg)](workflow_v3/README.md)
+[![canvas 3600 px 或 A1 600 dpi](docs/badges/canvas.svg)](#选择入口)
+[![input DWG 和 DXF](docs/badges/input.svg)](#材质复核)
+[![export PSD PNG TIFF](docs/badges/export.svg)](#分层出图)
+[![license 未指定](docs/badges/license.svg)](#使用与授权)
+
+[![Antigravity](docs/badges/antigravity.svg)](#antigravity)
+[![Codex](docs/badges/codex.svg)](#codex)
+[![Claude Code](docs/badges/claudecode.svg)](#claude-code)
+[![OpenClaw](docs/badges/openclaw.svg)](#openclaw)
+
+> **快速导航**　[一、选择入口](#选择入口) · [二、安装到智能助手](#安装到智能助手) · [三、庭院示例](#庭院示例) · [四、材质复核](#材质复核) · [五、分层出图](#分层出图) · [六、A1 魔棒流程](#a1-魔棒流程) · [七、仓库导航](#仓库导航) · **[Skill 执行说明](SKILL.md)**
 
 ![同一座虚构庭院。左半边呈现 CAD 建筑、道路和水池线稿，右半边示意铺装、树冠和水景的彩平表达](docs/images/01-courtyard.png)
 
@@ -18,6 +29,53 @@
 | 要从 DWG 制作 A1、600 dpi 正式图纸 | [A1 魔棒流程](#a1-魔棒流程) | AutoCAD、Photoshop、Node.js，可另配参考 PSD | 同源 PDF、分层 PSD、JPG 和选区记录 |
 
 **公开仓库提供代码和自建示例。** 原始项目图纸、工程坐标、门头蒙版、母版 PSD 和图案库均未随仓库分发。没有这些资料，也能完成庭院示例和自有 DXF 的材质复核。V3 直接读取 CAD 时生成宽 3,600 像素的复核稿，A1 打印请走独立的高分辨率流程。
+
+## 安装到智能助手
+
+四个平台使用同一个 [SKILL.md](SKILL.md)，技能名为 `cad-landscape-color-plan`。下载仓库并解压，或用 Git 克隆。在仓库根目录打开 PowerShell，用实际项目目录替换下方的 `D:\项目\景观总平`。如果只想在终端使用 Python，可以直接跳到[庭院示例](#庭院示例)。
+
+~~~powershell
+$project = 'D:\项目\景观总平'
+python -X utf8 .\scripts\install_skill.py --workspace $project --agent all
+python -X utf8 .\scripts\install_skill.py --workspace $project --agent all --check
+~~~
+
+[安装器](scripts/install_skill.py)使用 Python 标准库，按[文件清单](agents/skill-files.txt)复制技能。`all` 会在现有项目下创建两份独立目录，不修改个人设置。Antigravity、Codex 和 OpenClaw 共用 `.agents/skills/cad-landscape-color-plan/`，Claude Code 读取 `.claude/skills/cad-landscape-color-plan/`。
+
+只用一个平台时，把两条命令里的 `all` 都换成对应参数。安装后用助手打开 `$project`，新建会话，按下方示例试用。首次运行前，在助手使用的 Python 环境中安装 [V3 依赖](#在本机复现)或 [A1 依赖](#a1-魔棒流程)。
+
+**验证范围**　测试项目中的 Antigravity CLI 1.6.4、Codex CLI 0.179.0、Claude Code 2.1.215 和 OpenClaw 2026.12.22 均能发现该技能。客户端能列出技能，只说明入口已加载。CAD 和 Photoshop 出图仍取决于本机软件及项目资源。
+
+### Antigravity
+
+`--agent antigravity` · [官方技能目录](https://antigravity.google/docs/skills/)
+
+在项目中输入 `/cad-landscape-color-plan 运行庭院示例，告诉我西侧环路为什么断开。` 也可以描述图纸和复核目标，让助手匹配技能。
+
+### Codex
+
+`--agent codex` · [官方技能目录](https://developers.openai.com/codex/skills/) · [显示名称、图标与默认提示](agents/openai.yaml)
+
+在 Codex CLI 中输入 `$cad-landscape-color-plan 检查总平.dxf 的中空线和灌木边界，先输出复核预览。` 也可从 `/skills` 查找技能。
+
+### Claude Code
+
+`--agent claude-code` · [官方技能目录](https://code.claude.com/docs/en/skills)
+
+在项目根目录启动 Claude Code，输入 `/cad-landscape-color-plan 读取总平.dwg，先列出 A1 出图需要确认的图层。` 图层确认前只做扫描。
+
+### OpenClaw
+
+`--agent openclaw` · [工作区技能目录](https://docs.openclaw.ai/tools/skills) · [命令用法](https://docs.openclaw.ai/tools/slash-commands)
+
+把 `--workspace` 指向该智能体实际使用的工作区。输入 `/skill cad-landscape-color-plan 运行庭院自检，列出仍需人工复核的对象数量。` 如果助手运行在远程或隔离环境，先确认它能访问脚本、图纸和 Python 环境。Photoshop 导出需要能操作相应的 Windows 桌面。
+
+<details>
+<summary>更新、重复安装和旧版 V2</summary>
+
+`--check` 仅核对已安装文件与当前仓库副本是否一致。重复安装相同内容会显示 `Verified`。如果目标已有不同版本或改动，安装器会停止并指出文件。先把旧技能文件夹备份到技能搜索目录之外，保留项目输出和个人配置，再运行安装命令。旧标识 `cad-landscape-color-plan-v2` 不会被自动删除，调用新版时请使用上方的新名称。
+
+</details>
 
 ## 庭院示例
 
@@ -217,4 +275,8 @@ Photoshop 在 `magic-wand-helper.pdf` 上以容差 0、连续选取、关闭“�
 | V3 如何识别 CAD 并生成新版本 | [操作指南](workflow_v3/README.md) · [图层映射](workflow_v3/studio/source.py) · [中空线处理](workflow_v3/continuity.py) · [植带复核](workflow_v3/planting.py) |
 | 分层 PSD 如何组织和验收 | [项目图层](workflow_v3/projects.py) · [出图入口](workflow_v3/workflow.py) · [读回检查](workflow_v3/verify.py) |
 | A1 的图层与选区规则 | [默认配置](assets/default-config.json) · [图层语义](references/layer-semantics.md) · [魔棒说明](references/photoshop-magic-wand.md) |
-| 交给 Codex 运行时有哪些限制 | [Skill 执行说明](SKILL.md) · [风险与边界检查](references/adversarial-review.md) |
+| 智能助手执行时有哪些限制 | [Skill 执行说明](SKILL.md) · [A1 详细流程](references/a1-workflow.md) · [风险与边界检查](references/adversarial-review.md) |
+
+## 使用与授权
+
+本仓库尚未指定项目许可证。徽章中的四个平台图标来自 [Lobe Icons](docs/badges/NOTICE.md)，图标许可仅适用于相应素材。母版、图案和真实项目文件请使用自己获授权的本地资料。

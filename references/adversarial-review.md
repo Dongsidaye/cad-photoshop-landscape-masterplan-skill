@@ -201,7 +201,7 @@
 - Trigger: style transfer searches only the original layer path, such as `green/lawn`, while the reference stores an empty style template named `style-target-from-source`.
 - Worst case: all seven material mappings fail after every Magic Wand region has already been processed.
 - Existing exploit/path: replace the reference with a visually identical generated PSD that has a different layer hierarchy.
-- Mitigation: search the configured source path first, then recursively fall back to the target-specific style-template prefix; preserve the workspace so finalization can resume without repeating selections.
+- Mitigation: search the configured source path first, then search the generated library by exact template name or a unique target-specific prefix; preserve the workspace so finalization can resume without repeating selections.
 
 ## 24. Save-as-copy workspace trap
 

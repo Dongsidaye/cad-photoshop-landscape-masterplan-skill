@@ -1,10 +1,33 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import uuid
 from pathlib import Path
+
+
+CLASSES = ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water")
+IMPORT_ROLES = ("building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper")
+PIPELINE_REQUIRED_EXPORTS = {"select_all", "select_building", "select_hard", "select_green"}
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def load_pikepdf():
+    deps = Path(__file__).resolve().parents[2] / "python_deps"
+    if deps.exists():
+        sys.path.insert(0, str(deps))
+    import pikepdf
+    return pikepdf
 
 
 def accoreconsole_path(explicit: str | None = None) -> Path:

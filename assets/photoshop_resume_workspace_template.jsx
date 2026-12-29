@@ -1,3 +1,4 @@
+if (app.documents.length) throw new Error('Keep other documents safe. Save your work and use an empty Photoshop session.');
 app.displayDialogs = DialogModes.NO;
 var file = new File(__JOB_PATH__);
 file.encoding = 'UTF-8';

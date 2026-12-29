@@ -3,10 +3,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 
-def main() -> None:
+def load_template(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    assets = (Path(__file__).resolve().parent.parent / "assets").resolve()
+    if path.resolve().parent == assets and path.name.endswith("_template.jsx"):
+        def expand(match):
+            return (assets/"shared-jsx"/(match[1]+".jsx")).read_text(encoding="utf-8")
+        text = re.sub(r"(?m)^__SHARED_JSX_([a-z_]+)__$", expand, text)
+    return text
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def main(argv=None, *, load=read_json) -> None:
     parser = argparse.ArgumentParser(description="Render a Photoshop JSX template for one job or fill request.")
     parser.add_argument("--template", required=True)
     parser.add_argument("--output", required=True)
@@ -24,9 +39,9 @@ def main() -> None:
     parser.add_argument("--output-dir")
     parser.add_argument("--workspace-role", choices=["building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper"])
     parser.add_argument("--save-workspace", action="store_true", help="Save the workspace after this import, including replacement imports.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    text = Path(args.template).read_text(encoding="utf-8")
+    text = load_template(Path(args.template))
     if "__JOB_PATH__" in text:
         if not args.job:
             raise SystemExit("--job is required by this template")
@@ -52,8 +67,8 @@ def main() -> None:
     if "__CLASS_SPEC__" in text:
         if not args.job or not args.classification or not args.class_name:
             raise SystemExit("--job, --classification, and --class-name are required by this template")
-        job_data = json.loads(Path(args.job).read_text(encoding="utf-8"))
-        classification = json.loads(Path(args.classification).read_text(encoding="utf-8"))
+        job_data = load(args.job)
+        classification = load(args.classification)
         class_data = classification["classes"][args.class_name]
         mapping = {
             "building": {"group": "建筑", "layer": "建筑填色", "texture": None, "opacity": 0},
@@ -92,8 +107,8 @@ def main() -> None:
     if "__THIN_SPEC__" in text:
         if not args.job or not args.thin_manifest:
             raise SystemExit("--job and --thin-manifest are required by this template")
-        job_data = json.loads(Path(args.job).read_text(encoding="utf-8"))
-        thin = json.loads(Path(args.thin_manifest).read_text(encoding="utf-8"))
+        job_data = load(args.job)
+        thin = load(args.thin_manifest)
         names = {
             "base_lineart": ("CAD-基础线稿（8图层+0000-tukuang）", False, 100),
             "texture_hard": ("CAD-铺装排版纹理", True, 13),
@@ -118,8 +133,8 @@ def main() -> None:
     if "__OVERLAY_SPEC__" in text:
         if not args.job or not args.overlay_manifest:
             raise SystemExit("--job and --overlay-manifest are required by this template")
-        job_data = json.loads(Path(args.job).read_text(encoding="utf-8"))
-        semantic = json.loads(Path(args.overlay_manifest).read_text(encoding="utf-8"))
+        job_data = load(args.job)
+        semantic = load(args.overlay_manifest)
         output_dir = Path(job_data["final_psd"]).parent
         spec = {
             "documentName": job_data["document_name"],
@@ -134,7 +149,7 @@ def main() -> None:
     if "__WORKSPACE_IMPORT_SPEC__" in text:
         if not args.job or not args.workspace_role:
             raise SystemExit("--job and --workspace-role are required by this template")
-        job_data = json.loads(Path(args.job).read_text(encoding="utf-8"))
+        job_data = load(args.job)
         mapping = {
             "building_first_floor": (job_data["pdfs"].get("building_first_floor"), "CAD-建筑首层", "CAD线稿", True, True, False),
             "texture_hard": (job_data["pdfs"].get("texture_hard"), "CAD-铺装排版纹理", "硬质", False, True, False),

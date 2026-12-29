@@ -29,17 +29,7 @@ function findTargetDocument() {
     throw new Error('Target landscape document is not open');
 }
 
-function findLayer(container, name) {
-    for (var i = 0; i < container.layers.length; i++) {
-        var layer = container.layers[i];
-        if (layer.name == name) return layer;
-        if (layer.typename == 'LayerSet') {
-            var nested = findLayer(layer, name);
-            if (nested) return nested;
-        }
-    }
-    return null;
-}
+__SHARED_JSX_find_layer__
 
 function findPath(doc, path) {
     var parts = path.split('/');
@@ -60,23 +50,25 @@ function findPath(doc, path) {
 }
 
 function findLayerByPrefix(container, prefix) {
+    // Only accept a unique style in the generated template group.
+    var match = null;
     for (var i = 0; i < container.layers.length; i++) {
         var layer = container.layers[i];
-        if (layer.name.indexOf(prefix) === 0) return layer;
-        if (layer.typename == 'LayerSet') {
-            var nested = findLayerByPrefix(layer, prefix);
-            if (nested) return nested;
-        }
+        if (layer.typename != 'ArtLayer' || layer.name.indexOf(prefix) !== 0) continue;
+        if (match) return null;
+        match = layer;
     }
-    return null;
+    return match;
 }
 
 function findReferenceStyle(doc, targetName, sourcePath) {
     var source = findPath(doc, sourcePath);
     if (source) return source;
-    // A previous skill output stores reusable effects in a hidden material
-    // library instead of preserving the original source hierarchy.
-    return findLayerByPrefix(doc, '样式-' + targetName + '-来自-');
+    var group = findPath(doc, '参考材质库-模型0707');
+    if (!group || group.typename != 'LayerSet') return null;
+    var prefix = '样式-' + targetName + '-来自-';
+    var exact = findPath(group, prefix + sourcePath.replace(/\//g, '_'));
+    return exact || findLayerByPrefix(group, prefix);
 }
 
 function copyStyle(sourceDoc, sourceLayer, targetDoc, targetLayer) {
@@ -122,6 +114,7 @@ if (!reference) {
     openedReference = true;
 }
 var target = findTargetDocument();
+if (reference.id == target.id) throw new Error('Reference PSD cannot be the active workspace');
 app.activeDocument = target;
 var oldLibrary = findLayer(target, '参考材质库-模型0707');
 if (oldLibrary && oldLibrary.typename == 'LayerSet') oldLibrary.remove();
@@ -149,7 +142,7 @@ for (var targetName in job.reference_styles) {
         template.name = '样式-' + targetName + '-来自-' + sourcePath.replace(/\//g, '_');
         copyStyle(reference, sourceLayer, target, template);
         template.move(library, ElementPlacement.INSIDE);
-        reportLines.push(targetName + '=applied;source=' + sourcePath);
+        reportLines.push(targetName + '=applied;source=' + sourcePath + ';layer=' + sourceLayer.name);
     } catch (styleError) {
         reportLines.push(targetName + '=error;source=' + sourcePath + ';message=' + styleError.message);
         failures++;

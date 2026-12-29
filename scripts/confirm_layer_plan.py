@@ -2,24 +2,17 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
-
-PIPELINE_REQUIRED_EXPORTS = {"select_all", "select_building", "select_hard", "select_green"}
+if __package__:
+    from ._common import PIPELINE_REQUIRED_EXPORTS, sha256_file
+else:
+    from _common import PIPELINE_REQUIRED_EXPORTS, sha256_file
 
 
 def fail(message: str) -> None:
     raise SystemExit(f"Layer plan is not valid: {message}")
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def unique_existing(layers: object, available: set[str], field: str) -> list[str]:
@@ -37,7 +30,7 @@ def include_xref_equivalents(layers: list[str], supported: list[str]) -> tuple[l
     expanded = list(layers)
     added = []
     for candidate in supported:
-        if candidate in expanded:
+        if "|" not in candidate or candidate in expanded:
             continue
         if candidate.rsplit("|", 1)[-1].casefold() in suffixes:
             expanded.append(candidate)
@@ -64,7 +57,7 @@ def main() -> None:
     if not dwg.exists():
         fail(f"inspected DWG no longer exists: {dwg}")
     expected_hash = manifest.get("dwg_sha256")
-    if expected_hash and sha256_file(dwg) != expected_hash:
+    if not expected_hash or sha256_file(dwg) != expected_hash:
         fail("DWG changed after inspection; save it, re-run layer inspection, and obtain a new user confirmation")
     if plan.get("dwg_sha256") != expected_hash:
         fail("plan was created from a different DWG revision")
@@ -96,9 +89,10 @@ def main() -> None:
         enabled = item.get("enabled") is True
         layers = unique_existing(item.get("layers", []), available, f"individual_exports[{role}]")
         auto_xref_layers = []
-        include_xrefs = item.get("include_xref_equivalents", role == "building_first_floor") is True
+        # Older approvals did not authorize any automatic expansion.
+        include_xrefs = role == "building_first_floor" and item.get("include_xref_equivalents") is True
         if enabled and include_xrefs:
-            supported = resolution.get("roles", {}).get(role, [])
+            supported = unique_existing(resolution["roles"].get(role) or [], available, role)
             layers, auto_xref_layers = include_xref_equivalents(layers, supported)
         if role in PIPELINE_REQUIRED_EXPORTS and not enabled:
             fail(f"required Photoshop export {role!r} cannot be disabled")

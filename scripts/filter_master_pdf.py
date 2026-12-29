@@ -3,16 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-
-def load_pikepdf():
-    deps = Path(__file__).resolve().parents[2] / "python_deps"
-    if deps.exists():
-        sys.path.insert(0, str(deps))
-    import pikepdf
-    return pikepdf
+if __package__:
+    from ._common import load_pikepdf
+else:
+    from _common import load_pikepdf
 
 
 def set_visibility(pdf, keep: set[str], pikepdf) -> tuple[list[str], list[str]]:

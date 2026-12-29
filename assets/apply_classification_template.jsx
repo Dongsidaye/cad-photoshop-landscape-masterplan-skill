@@ -12,24 +12,8 @@ function writeFatalReport(message) {
     }
 }
 
-function color(hex) {
-    var value = new SolidColor();
-    value.rgb.red = parseInt(hex.substr(1, 2), 16);
-    value.rgb.green = parseInt(hex.substr(3, 2), 16);
-    value.rgb.blue = parseInt(hex.substr(5, 2), 16);
-    return value;
-}
-function findLayer(container, name) {
-    for (var i = 0; i < container.layers.length; i++) {
-        var item = container.layers[i];
-        if (item.name == name) return item;
-        if (item.typename == 'LayerSet') {
-            var nested = findLayer(item, name);
-            if (nested) return nested;
-        }
-    }
-    return null;
-}
+__SHARED_JSX_color__
+__SHARED_JSX_find_item__
 function groupByName(name) {
     var parts = name.split('/');
     var container = doc;
@@ -73,17 +57,7 @@ function addMaskFromSelection(layer) {
     desc.putEnumerated(charIDToTypeID('Usng'), charIDToTypeID('UsrM'), charIDToTypeID('RvlS'));
     executeAction(charIDToTypeID('Mk  '), desc, DialogModes.NO);
 }
-function loadTransparency(layer) {
-    var desc = new ActionDescriptor();
-    var target = new ActionReference();
-    target.putProperty(charIDToTypeID('Chnl'), charIDToTypeID('fsel'));
-    desc.putReference(charIDToTypeID('null'), target);
-    var source = new ActionReference();
-    source.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Trsp'));
-    source.putIdentifier(charIDToTypeID('Lyr '), layer.id);
-    desc.putReference(charIDToTypeID('T   '), source);
-    executeAction(charIDToTypeID('setd'), desc, DialogModes.NO);
-}
+__SHARED_JSX_load_transparency__
 function applyColorOverlay(layer, hex) {
     var c = color(hex).rgb;
     doc.activeLayer = layer;

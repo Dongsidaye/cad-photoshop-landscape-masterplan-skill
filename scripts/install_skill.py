@@ -1,0 +1,94 @@
+"""Deploy this skill to a project without copying local CAD files or exports."""
+from argparse import ArgumentParser
+from pathlib import Path, PurePosixPath
+import shutil
+import stat
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = "cad-landscape-color-plan"
+TARGETS = {
+    "antigravity": ".agents/skills",
+    "codex": ".agents/skills",
+    "claude-code": ".claude/skills",
+    "openclaw": ".agents/skills",
+}
+
+
+def plain_path(base, relative):
+    # A directory junction on Windows can redirect a copy outside the project.
+    path = base
+    for part in relative.parts:
+        path = path / part
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if (stat.S_ISLNK(info.st_mode) or
+                getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError(f"Refusing a linked path: {path}")
+    return path
+
+
+def payload():
+    manifest = Path("agents/skill-files.txt")
+    lines = plain_path(ROOT, manifest).read_text(encoding="utf-8").splitlines()
+    files = []
+    for entry in lines:
+        path = PurePosixPath(entry)
+        if (not path.parts or path.is_absolute() or ".." in path.parts or
+                "\\" in entry or ":" in entry or entry != str(path)):
+            raise ValueError(f"Invalid package path: {entry!r}")
+        if not plain_path(ROOT, path).is_file():
+            raise FileNotFoundError(f"Missing package file: {entry}")
+        files.append(path)
+    if not {"SKILL.md", "agents/openai.yaml", manifest.as_posix()}.issubset(lines):
+        raise ValueError("Incomplete skill manifest")
+    return files
+
+
+def install(workspace, agent, check_only=False):
+    base = workspace.resolve(strict=True)
+    if not base.is_dir():
+        raise NotADirectoryError(base)
+    files = payload()
+    locations = dict.fromkeys(TARGETS.values()) if agent == "all" else [TARGETS[agent]]
+    pending = []
+    for relative in locations:
+        target = plain_path(base, Path(relative) / NAME)
+        if target.exists():
+            for f in files:
+                current = plain_path(target, f)
+                if not current.is_file() or current.read_bytes() != (ROOT / f).read_bytes():
+                    raise FileExistsError(f"Local installation differs at {current}. "
+                                          "Review and move the existing skill before updating.")
+            print(f"Verified {target}")
+        elif check_only:
+            raise FileNotFoundError(f"Not installed: {target}")
+        else:
+            pending.append(target)
+
+    # Preflight all locations first. Publish only complete folders on the same volume.
+    for target in pending:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=target.parent, prefix=".install-") as temp:
+            stage = Path(temp) / NAME
+            for f in files:
+                dest = stage / f
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / f, dest)
+            stage.rename(target)
+        print(f"Installed {target}")
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", required=True, type=Path, help="Existing project root")
+    parser.add_argument("--agent", choices=["all", *TARGETS], default="all",
+                        help="Antigravity, Codex and OpenClaw share .agents/skills")
+    parser.add_argument("--check", action="store_true", help="Verify package files without writing")
+    args = parser.parse_args()
+    try:
+        install(args.workspace, args.agent, args.check)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")

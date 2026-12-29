@@ -1,0 +1,4 @@
+-r ../workflow_v3/requirements.txt
+hypothesis>=6.110,<7
+z3-solver>=4.13,<6
+pikepdf>=9

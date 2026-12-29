@@ -1,4 +1,7 @@
 interface:
-  display_name: "CAD-Photoshop Landscape Masterplan"
-  short_description: "从 DWG 生成对齐、分层且可复用材质的景观彩平 PSD"
-  default_prompt: "使用 CAD 景观彩平 V2：先扫描当前 DWG 的全部图层，向我确认基础完整线稿和需要单独导出的图层；确认 layer-plan 后，再以 0000-tukuang 打印原生 PDF，在 Photoshop 中用魔棒生成建筑、硬质、草坪、灌木和水体蒙版，并输出 A1 600dpi 分层 PSD。"
+  display_name: "景观彩平 · CAD 到 Photoshop"
+  short_description: "复核 DWG 与 DXF 材质分区，按 V3 图层标准或 A1 魔棒流程导出分层 PSD"
+  icon_small: "./assets/landscape.png"
+  icon_large: "./assets/landscape.svg"
+  brand_color: "#113C3C"
+  default_prompt: "使用 $cad-landscape-color-plan 复核这份总平的材质边界和入户通路，列出待确认项后再决定出图方式。"

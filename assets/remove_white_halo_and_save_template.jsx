@@ -6,12 +6,7 @@ if (!jobFile.open('r')) throw new Error('Cannot open job');
 var job = eval('(' + jobFile.read() + ')');
 jobFile.close();
 
-function findTarget() {
-    for (var i = 0; i < app.documents.length; i++) {
-        if (app.documents[i].name.indexOf(job.document_name) === 0) return app.documents[i];
-    }
-    throw new Error('Target landscape document is not open');
-}
+__SHARED_JSX_find_target__
 
 function findFill(groupName, layerName) {
     var group = null;
@@ -21,17 +16,7 @@ function findFill(groupName, layerName) {
     throw new Error('Missing fill layer: ' + groupName + '/' + layerName);
 }
 
-function loadTransparency(layer) {
-    var desc = new ActionDescriptor();
-    var target = new ActionReference();
-    target.putProperty(charIDToTypeID('Chnl'), charIDToTypeID('fsel'));
-    desc.putReference(charIDToTypeID('null'), target);
-    var source = new ActionReference();
-    source.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Trsp'));
-    source.putIdentifier(charIDToTypeID('Lyr '), layer.id);
-    desc.putReference(charIDToTypeID('T   '), source);
-    executeAction(charIDToTypeID('setd'), desc, DialogModes.NO);
-}
+__SHARED_JSX_load_transparency__
 
 function white() {
     var value = new SolidColor();

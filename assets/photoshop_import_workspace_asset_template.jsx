@@ -1,26 +1,9 @@
 app.preferences.rulerUnits = Units.PIXELS;
 app.displayDialogs = DialogModes.NO;
 
-function readJson(path) {
-    var file = new File(path);
-    file.encoding = 'UTF-8';
-    if (!file.open('r')) throw new Error('Cannot open job: ' + path);
-    var data = eval('(' + file.read() + ')');
-    file.close();
-    return data;
-}
+__SHARED_JSX_read_json__
 
-function findLayer(container, name) {
-    for (var i = 0; i < container.layers.length; i++) {
-        var item = container.layers[i];
-        if (item.name == name) return item;
-        if (item.typename == 'LayerSet') {
-            var nested = findLayer(item, name);
-            if (nested) return nested;
-        }
-    }
-    return null;
-}
+__SHARED_JSX_find_item__
 
 function pixelBounds(layer) {
     var bounds = layer.bounds;
@@ -47,15 +30,20 @@ var job = readJson(__JOB_PATH__);
 var spec = __WORKSPACE_IMPORT_SPEC__;
 var progressFile = new File(spec.marker + '.progress.txt');
 progressFile.encoding = 'UTF-8';
-function progress(message) {
-    progressFile.open('a');
-    progressFile.writeln(message);
-    progressFile.close();
-}
+__SHARED_JSX_progress__
 progress('start');
 try {
 if (!spec.path) throw new Error('Missing workspace import path for ' + spec.role);
 var target = app.activeDocument;
+var workspaceMatches = false;
+try {
+    workspaceMatches = target.fullName.fsName.toLowerCase() == new File(job.workspace_psd).fsName.toLowerCase();
+} catch (unsavedDocument) {
+    workspaceMatches = target.name == job.document_name;
+}
+if (app.documents.length != 1 || !workspaceMatches) {
+    throw new Error('Workspace identity changed. No layer has been removed.');
+}
 var existing = findLayer(target, spec.name);
 if (existing && existing.typename == 'ArtLayer') existing.remove();
 var source = openPdf(spec.path, job.dpi, spec.antiAlias);

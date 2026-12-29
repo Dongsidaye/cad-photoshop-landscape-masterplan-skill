@@ -31,6 +31,7 @@ def main() -> None:
             "pdf": str(pdf),
             "hatch_styles": hard["materials"][name]["styles"],
             "registration_layer": registration_layer,
+            "layers": [registration_layer, hard["source_layer"]],
             "physical_hatch_isolation": True,
         }
         semantic[f"evidence_hard_{name}"] = record

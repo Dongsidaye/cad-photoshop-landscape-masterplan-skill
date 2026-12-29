@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import sys
+from tempfile import TemporaryDirectory
+import numpy as np
+from scipy import ndimage
 import unittest
 from pathlib import Path
 
@@ -8,7 +11,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from classify_regions import choose_stable_site_candidate
+from classify_regions import choose_stable_site_candidate, dashed_site_mask
+from resolve_layers import resolve_role
+from summarize_selection_reports import report_classes
 from confirm_layer_plan import include_xref_equivalents
 from summarize_selection_reports import CLASS_NAMES
 
@@ -39,6 +44,46 @@ class CoreRegionRegressionTests(unittest.TestCase):
             ["building-first-floor", "JZ masterplan|building-first-floor"],
         )
         self.assertEqual(added, ["JZ masterplan|building-first-floor"])
+
+    def test_inner_plateau_before_broken_exterior(self):
+        lines = np.zeros((1000, 1000), bool)
+        for i in (100, 330):
+            lines[i, i:-i] = lines[-i-1, i:-i] = True
+            lines[i:-i, i] = lines[i:-i, -i-1] = True
+        lines[100, 488:512] = False
+        site, radius, ratio = dashed_site_mask(lines, ndimage, np)
+        self.assertTrue(site[200, 200] and site[500, 500])
+        self.assertFalse(site[10, 10])
+        self.assertEqual(site.dtype, np.bool_)
+        self.assertEqual(radius, 12)
+        self.assertAlmostEqual(site.mean(), ratio)
+
+    def test_xref_alias_is_reviewed_and_exclusions_win(self):
+        spec = dict(exact=["floor"], aliases={"floor":["level1"]},
+                    exclude_patterns=["old"])
+        available = ["floor", "A|Level1", "old|floor", "B|roof"]
+        self.assertEqual(resolve_role(available, spec, first_floor=True)[0],
+                         ["floor", "A|Level1"])
+        self.assertEqual(resolve_role(available, spec)[0], ["floor"])
+        self.assertEqual(include_xref_equivalents(["A|floor"], ["floor"]), (["A|floor"], []))
+
+    def test_legacy_reports_and_incomplete_shades_are_distinct(self):
+        with TemporaryDirectory() as d:
+            folder = Path(d)
+            self.assertEqual(len(report_classes(folder)), 6)
+            (folder / "hard_light.txt").touch()
+            self.assertEqual(report_classes(folder), CLASS_NAMES)
+
+    def test_preflight_does_not_close_documents(self):
+        root = SCRIPTS.parent
+        runner = (SCRIPTS / "run_photoshop_pipeline.py").read_text(encoding="utf-8")
+        self.assertNotIn("close_all_without_saving", runner)
+        self.assertIn("check_workspace.jsx", runner)
+        guard = (root / "assets/check_workspace.jsx").read_text(encoding="utf-8").strip()
+        self.assertNotIn(".close(", guard)
+        for action in ("workspace", "resume_workspace"):
+            js = (root / f"assets/photoshop_{action}_template.jsx").read_text(encoding="utf-8")
+            self.assertTrue(js.startswith(guard))
 
     def test_workspace_save_binds_active_document(self) -> None:
         template = (

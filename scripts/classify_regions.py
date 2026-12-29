@@ -80,6 +80,23 @@ def enclosed_mask(line_mask, ndimage, np, minimum_area=100):
     return keep[labels]
 
 
+def choose_stable_site_candidate(plausible):
+    """Use a stable area after the last large closure, not a nested early plateau."""
+    start = 0
+    for index, (previous, current) in enumerate(zip(plausible, plausible[1:])):
+        # Normal dilation adds a thin border. A large jump often unlocks
+        # the exterior of a nested parcel after the inner outline closed.
+        if current[2] - previous[2] > max(.05, previous[2] * .15):
+            start = index + 1
+    for index in range(start, len(plausible) - 1):
+        candidate = plausible[index]
+        if abs(plausible[index + 1][2] - candidate[2]) <= candidate[2] * .03:
+            return candidate
+    if plausible:
+        return plausible[-1]
+    raise RuntimeError("site_boundary did not form a plausible closed interior after dashed-line repair")
+
+
 def dashed_site_mask(line_mask, ndimage, np):
     boundary = line_mask.copy()
     margin = max(4, int(min(boundary.shape) * 0.003))
@@ -89,6 +106,7 @@ def dashed_site_mask(line_mask, ndimage, np):
     boundary[:, -margin:] = False
     structure = ndimage.generate_binary_structure(2, 2)
     frame_area = boundary.shape[0] * boundary.shape[1]
+    plausible = []
     for radius in (2, 4, 8, 12, 16, 24, 32, 48):
         joined = ndimage.binary_dilation(boundary, structure=structure, iterations=radius)
         filled = ndimage.binary_fill_holes(joined)
@@ -102,8 +120,19 @@ def dashed_site_mask(line_mask, ndimage, np):
                 continue
             ratio = float(areas[label_id]) / float(frame_area)
             if 0.10 <= ratio <= 0.90:
-                return candidates == int(label_id), radius, ratio
-    raise RuntimeError("site_boundary did not form a plausible closed interior after dashed-line repair")
+                # Components come from binary_fill_holes already. Avoid keeping
+                # eight full-resolution masks alive in an A1 job.
+                packed = np.packbits(candidates == int(label_id))
+                plausible.append((packed, radius, ratio))
+                break
+    # Do not accept the first merely plausible mask. Dashed outer boundaries
+    # can close before a branch or nested outline that cuts through the project
+    # core. Choose the first repair radius whose area has reached a stable
+    # plateau at the next radius; this preserves the smallest useful expansion
+    # while preventing a large artificial interior hole.
+    packed, radius, ratio = choose_stable_site_candidate(plausible)
+    site = np.unpackbits(packed, count=frame_area).reshape(boundary.shape)
+    return site.view(np.bool_), radius, ratio
 
 
 def main() -> None:

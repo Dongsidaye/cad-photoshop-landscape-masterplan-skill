@@ -51,6 +51,7 @@ def write_review(path: Path, plan: dict) -> Path:
             f"| `{markdown_cell(item['role'])}` | {markdown_cell(item['label'])} | "
             f"{'是' if item['required_for_pipeline'] else '否'} | {'是' if item['enabled'] else '否'} | {layer_text} |"
         )
+    lines.extend(["", "首层默认包含已解析的同名外参。需要排除时，移除相应的完整图层名，并将该项的 `include_xref_equivalents` 设为 `false`。"])
     lines.extend(["", "## 当前 DWG 全部图层", ""])
     lines.extend(f"{index}. `{markdown_cell(layer)}`" for index, layer in enumerate(plan["all_open_dwg_layers"], 1))
     lines.extend(["", "## 未解析的默认图层", ""])
@@ -92,6 +93,7 @@ def main() -> None:
             "required_for_pipeline": role in PIPELINE_REQUIRED_EXPORTS,
             "enabled": bool(layers),
             "layers": layers,
+            "include_xref_equivalents": role == "building_first_floor",
         })
 
     plan = {

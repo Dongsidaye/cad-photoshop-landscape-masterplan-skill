@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 
-def resolve_role(available: list[str], spec: dict) -> tuple[list[str], list[str]]:
+def resolve_role(available: list[str], spec: dict, *, first_floor: bool = False) -> tuple[list[str], list[str]]:
     lookup = {name.casefold(): name for name in available}
     resolved: list[str] = []
     missing: list[str] = []
@@ -27,6 +27,14 @@ def resolve_role(available: list[str], spec: dict) -> tuple[list[str], list[str]
         regex = re.compile(pattern, re.I)
         for name in available:
             if regex.search(name) and name not in resolved:
+                resolved.append(name)
+    if first_floor:
+        # Present only equivalents of resolved native names or their configured
+        # aliases in the review sheet. Apply the same exclusions afterwards.
+        wanted = {name.casefold() for name in spec.get("exact", [])}
+        wanted.update(a.casefold() for name in spec.get("exact", []) for a in aliases.get(name, ()))
+        for name in available:
+            if "|" in name and name.rsplit("|", 1)[-1].casefold() in wanted and name not in resolved:
                 resolved.append(name)
     for pattern in spec.get("exclude_patterns", []):
         regex = re.compile(pattern, re.I)
@@ -48,7 +56,7 @@ def main() -> None:
     roles = {}
     errors = []
     for role, spec in config["roles"].items():
-        resolved, missing = resolve_role(available, spec)
+        resolved, missing = resolve_role(available, spec, first_floor=role == "building_first_floor")
         roles[role] = resolved
         if spec.get("required") and missing:
             errors.append({"role": role, "missing": missing})

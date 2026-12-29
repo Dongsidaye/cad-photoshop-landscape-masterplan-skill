@@ -49,6 +49,28 @@ function findPath(doc, path) {
     return found;
 }
 
+function findLayerByPrefix(container, prefix) {
+    // Only accept a unique style in the generated template group.
+    var match = null;
+    for (var i = 0; i < container.layers.length; i++) {
+        var layer = container.layers[i];
+        if (layer.typename != 'ArtLayer' || layer.name.indexOf(prefix) !== 0) continue;
+        if (match) return null;
+        match = layer;
+    }
+    return match;
+}
+
+function findReferenceStyle(doc, targetName, sourcePath) {
+    var source = findPath(doc, sourcePath);
+    if (source) return source;
+    var group = findPath(doc, '参考材质库-模型0707');
+    if (!group || group.typename != 'LayerSet') return null;
+    var prefix = '样式-' + targetName + '-来自-';
+    var exact = findPath(group, prefix + sourcePath.replace(/\//g, '_'));
+    return exact || findLayerByPrefix(group, prefix);
+}
+
 function copyStyle(sourceDoc, sourceLayer, targetDoc, targetLayer) {
     app.activeDocument = sourceDoc;
     sourceDoc.activeLayer = sourceLayer;
@@ -92,6 +114,7 @@ if (!reference) {
     openedReference = true;
 }
 var target = findTargetDocument();
+if (reference.id == target.id) throw new Error('Reference PSD cannot be the active workspace');
 app.activeDocument = target;
 var oldLibrary = findLayer(target, '参考材质库-模型0707');
 if (oldLibrary && oldLibrary.typename == 'LayerSet') oldLibrary.remove();
@@ -105,7 +128,7 @@ writeReport(reportLines);
 for (var targetName in job.reference_styles) {
     if (!job.reference_styles.hasOwnProperty(targetName)) continue;
     var sourcePath = job.reference_styles[targetName];
-    var sourceLayer = findPath(reference, sourcePath);
+    var sourceLayer = findReferenceStyle(reference, targetName, sourcePath);
     var targetLayer = findLayer(target, targetName);
     if (!sourceLayer || !targetLayer) {
         reportLines.push(targetName + '=missing;source=' + sourcePath);
@@ -119,7 +142,7 @@ for (var targetName in job.reference_styles) {
         template.name = '样式-' + targetName + '-来自-' + sourcePath.replace(/\//g, '_');
         copyStyle(reference, sourceLayer, target, template);
         template.move(library, ElementPlacement.INSIDE);
-        reportLines.push(targetName + '=applied;source=' + sourcePath);
+        reportLines.push(targetName + '=applied;source=' + sourcePath + ';layer=' + sourceLayer.name);
     } catch (styleError) {
         reportLines.push(targetName + '=error;source=' + sourcePath + ';message=' + styleError.message);
         failures++;

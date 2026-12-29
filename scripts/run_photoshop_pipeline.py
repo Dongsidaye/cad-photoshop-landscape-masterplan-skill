@@ -75,9 +75,12 @@ def main() -> None:
     reports = Path(job["class_reports_dir"])
     reports.mkdir(parents=True, exist_ok=True)
 
-    skill_root = Path(__file__).resolve().parents[1]
     with PhotoshopMcpSession(timeout=90) as session:
-        session.execute(skill_root / "assets" / "close_all_without_saving.jsx", timeout=90)
+        # The original runner closed every document without saving. Preflight
+        # even an older workspace script on resume, without touching user files.
+        result = session.execute(Path(__file__).resolve().parents[1] / "assets" / "check_workspace.jsx", timeout=90)
+        if isinstance(result, dict) and result.get("isError"):
+            raise RuntimeError(f"Photoshop workspace is unavailable: {result}")
         if args.resume_workspace or args.resume_finalize:
             submit(session, output / "photoshop-resume-workspace.jsx", Path(job["workspace_open_done"]), args.step_timeout)
         else:

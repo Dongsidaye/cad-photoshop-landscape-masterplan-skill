@@ -37,7 +37,7 @@ python scripts/run_pipeline.py `
 
 ## 阶段二：生成 PDF、选区和 PSD
 
-> 警告　`--execute-photoshop` 将调用 [关闭所有文档且不保存](../assets/close_all_without_saving.jsx) 的脚本。先确认其他 Photoshop 文档均已保存并关闭。无法确认时省略此参数，只生成 PDF、预览和任务。
+> 警告　`--execute-photoshop` 会在非空 Photoshop 会话中停止。先确认其他 Photoshop 文档均已保存并关闭。无法确认时省略此参数，只生成 PDF、预览和任务。
 
 ```powershell
 python scripts/run_pipeline.py `
@@ -81,7 +81,9 @@ python scripts/run_pipeline.py `
 - `1-草坪边界`
 - `0000-tukuang`
 
-将 `0-建筑首层` 作为独立线稿导出。将铺装排版、跑道/塑胶图案、草坪线、草灌线、水底铺装等放入独立纹理或隐藏证据 PDF。把项目特有名称放在 `assets/default-config.json`，不要写死在 JSX 中。
+将 `0-建筑首层` 作为独立线稿导出。新的首层确认单默认纳入已解析的同名外参。需要排除时移除相应完整图层名并设置 include_xref_equivalents=false。旧确认单不自动扩展。将铺装排版、跑道/塑胶图案、草坪线、草灌线、水底铺装等放入独立纹理或隐藏证据 PDF。把项目特有名称放在 `assets/default-config.json`，不要写死在 JSX 中。
+
+场地边界修复会比较不同半径的稳定范围。分类预览需要核对红线核心区、外参及真实孔洞，存在异常白洞或越界时先修正来源再出图。
 
 分类优先级：建筑、跑道塑胶、水体、草坪/灌木、硬质、回退。铺装排版证据表示硬质，水底铺装证据表示水体。使用 `site_boundary` 限制项目范围；场外区域不得使用绿化回退。
 
@@ -126,7 +128,7 @@ python scripts/run_pipeline.py `
 
 ## 恢复长流程
 
-> 恢复前也要确认 Photoshop 中的全部工作已经保存并关闭。恢复命令同样会关闭所有文档且不保存。
+> 恢复前也要确认 Photoshop 中的全部工作已经保存并关闭。恢复命令同样会检查会话。
 
 每完成一个分类，`apply_classification_template.jsx` 都保存工作 PSD 并清理历史缓存。
 

@@ -60,6 +60,13 @@
 
 - Trigger: aliases such as full-width and ASCII parentheses coexist, or building polylines are not closed.
 - Worst result: omitted geometry or page-edge selection leakage prevents complete building coverage.
+- Trigger: a namespaced XREF layer such as `xref|0-建筑首层` is resolved but removed from the confirmed export.
+- Worst result: the final PSD contains building footprints without the required first-floor linework overlay.
+- Mitigation: keep `include_xref_equivalents=true` for `building_first_floor` unless the user explicitly excludes those layers.
+
+- Trigger: the site-boundary layer contains nested closed outlines inside the outer red line.
+- Worst result: a large core area is treated as a hole and never reaches Magic Wand classification, while `unknown_count` misleadingly remains zero.
+- Mitigation: fill nested holes after selecting the repaired outer site component and visually reject any classification preview with large interior white gaps.
 - Exploit/path: split geometry across duplicate layer names or tiny endpoint gaps.
 - Mitigation: report all available aliases in the manifest, treat leak failures as CAD QA findings, and never bridge gaps by shifting Photoshop layers.
 
@@ -187,3 +194,19 @@
 - Worst case: the class report is lost and the whole selection pass must run again even though only the decorative texture mask failed.
 - Existing exploit/path: change the texture layer type or active channel so mask creation is unavailable at the final step.
 - Mitigation: save semantic fills independently, then place already-isolated CAD texture PDFs in their semantic groups during finalization. Treat any additional texture masking as a separate recoverable operation.
+
+## 23. Reference PSD hierarchy drift
+
+- Risk: a reference PSD may be an original design file or a prior skill output whose effects were moved into a hidden material library.
+- Trigger: style transfer searches only the original layer path, such as `green/lawn`, while the reference stores an empty style template named `style-target-from-source`.
+- Worst case: all seven material mappings fail after every Magic Wand region has already been processed.
+- Existing exploit/path: replace the reference with a visually identical generated PSD that has a different layer hierarchy.
+- Mitigation: search the configured source path first, then search the generated library by exact template name or a unique target-specific prefix; preserve the workspace so finalization can resume without repeating selections.
+
+## 24. Save-as-copy workspace trap
+
+- Risk: Photoshop can write a PSD copy while leaving the active newly-created document without a file path.
+- Trigger: `Document.saveAs` is called with `asCopy=true`, followed by a later `doc.save()` in a classification step.
+- Worst case: the first class completes in memory but fails at save time with an unsaved-document error, wasting the selection pass.
+- Existing exploit/path: any clean output directory triggers the condition because the workspace begins as a new document.
+- Mitigation: save the workspace with `asCopy=false`, then use the saved workspace path for all resume operations.

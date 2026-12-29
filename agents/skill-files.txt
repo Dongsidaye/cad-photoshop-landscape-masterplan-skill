@@ -5,7 +5,7 @@ agents/skill-files.txt
 assets/activate_magic_wand_helper_template.jsx
 assets/apply_classification_template.jsx
 assets/apply_reference_styles_template.jsx
-assets/close_all_without_saving.jsx
+assets/check_workspace.jsx
 assets/close_without_saving.jsx
 assets/commit_magic_wand_selection_template.jsx
 assets/default-config.json

@@ -35,6 +35,15 @@ progress('start');
 try {
 if (!spec.path) throw new Error('Missing workspace import path for ' + spec.role);
 var target = app.activeDocument;
+var workspaceMatches = false;
+try {
+    workspaceMatches = target.fullName.fsName.toLowerCase() == new File(job.workspace_psd).fsName.toLowerCase();
+} catch (unsavedDocument) {
+    workspaceMatches = target.name == job.document_name;
+}
+if (app.documents.length != 1 || !workspaceMatches) {
+    throw new Error('Workspace identity changed. No layer has been removed.');
+}
 var existing = findLayer(target, spec.name);
 if (existing && existing.typename == 'ArtLayer') existing.remove();
 var source = openPdf(spec.path, job.dpi, spec.antiAlias);
@@ -72,7 +81,10 @@ if (spec.saveWorkspace) {
     var saveOptions = new PhotoshopSaveOptions();
     saveOptions.embedColorProfile = true;
     saveOptions.maximizeCompatibility = true;
-    target.saveAs(new File(job.workspace_psd), saveOptions, true);
+    // Bind the active document to the workspace file. Saving as a copy leaves
+    // a newly-created Photoshop document without a path, so later doc.save()
+    // calls fail even though a PSD exists on disk.
+    target.saveAs(new File(job.workspace_psd), saveOptions, false);
     progress('saved');
 }
 

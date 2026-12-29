@@ -281,7 +281,7 @@ python .\scripts\run_pipeline.py `
 ### 3. 运行或恢复 Photoshop
 
 > [!WARNING]
-> **请先保存并关闭 Photoshop 中的全部文档。** A1 脚本在新建、恢复以及使用 `--execute-photoshop` 执行时，都会调用 [关闭全部文档且不保存的脚本](assets/close_all_without_saving.jsx)。其他未保存的工作会丢失。
+> **请先保存并关闭 Photoshop 中的全部文档。** A1 新建和恢复会先检查会话，Photoshop 有其他文档时停止执行，保留已有文档。
 
 ~~~powershell
 python .\scripts\run_photoshop_pipeline.py --job "$out\photoshop-job.json" --output-dir $out

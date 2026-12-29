@@ -3,16 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-
-def load_pikepdf():
-    deps = Path(__file__).resolve().parents[2] / "python_deps"
-    if deps.exists():
-        sys.path.insert(0, str(deps))
-    import pikepdf
-    return pikepdf
+if __package__:
+    from ._common import load_pikepdf
+else:
+    from _common import load_pikepdf
 
 
 def box_values(box) -> list[float]:
@@ -29,10 +25,15 @@ def main() -> None:
 
     pikepdf = load_pikepdf()
     semantic = json.loads(Path(args.semantic_manifest).read_text(encoding="utf-8"))
+    if not semantic or "master" in semantic:
+        raise SystemExit("Expected semantic PDFs with distinct roles, excluding master")
+    frame = next(iter(semantic.values())).get("registration_layer")
     for role, item in semantic.items():
         registration = item.get("registration_layer")
         if not registration:
             raise SystemExit(f"{role}: semantic PDF has no registration_layer metadata")
+        if registration != frame:
+            raise SystemExit(f"{role}: registration layer differs from the other semantic PDFs")
         if registration not in item.get("layers", []):
             raise SystemExit(f"{role}: registration layer {registration!r} is not visible in the semantic PDF")
     paths = {"master": str(Path(args.master).resolve())}

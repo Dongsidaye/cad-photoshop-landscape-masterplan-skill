@@ -5,12 +5,7 @@ if (!jobFile.open('r')) throw new Error('Cannot open job');
 var job = eval('(' + jobFile.read() + ')');
 jobFile.close();
 
-function findTarget() {
-    for (var i = 0; i < app.documents.length; i++) {
-        if (app.documents[i].name.indexOf(job.document_name) === 0) return app.documents[i];
-    }
-    throw new Error('Target landscape document is not open');
-}
+__SHARED_JSX_find_target__
 
 var outputDir = new File(job.final_psd).parent;
 var outputPsd = new File(outputDir.fsName + '/landscape_color_plan_magic_wand_final_thinline.psd');

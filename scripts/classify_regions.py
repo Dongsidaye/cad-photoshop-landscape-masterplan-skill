@@ -3,17 +3,23 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from pathlib import Path
 
 
-def load_deps():
+def load_deps(*, fast_partition=False):
     deps = Path(__file__).resolve().parents[2] / "python_deps"
     if deps.exists():
         sys.path.insert(0, str(deps))
     import numpy as np
     from PIL import Image, ImageDraw
+    if fast_partition:
+        try:
+            import cv2
+        except ImportError:
+            pass  # Standalone A1 installations may have only SciPy.
+        else:
+            return np, Image, ImageDraw, None
     from scipy import ndimage
     return np, Image, ImageDraw, ndimage
 
@@ -23,10 +29,40 @@ def read_gray(path, np, Image):
 
 
 def nonwhite_bbox(gray, threshold, np):
-    ys, xs = np.nonzero(gray < threshold)
+    ink = gray < threshold
+    xs = np.flatnonzero(ink.any(axis=0))
+    ys = np.flatnonzero(ink.any(axis=1))
     if not len(xs):
         raise RuntimeError("No CAD linework was found in the closure helper raster")
-    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+    return int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1
+
+
+def labels_for_closure(closure, config, ndimage, np):
+    """One registration crop and 4-neighbour partition for all semantic passes."""
+    rules = config["classification"]
+    line_threshold = int(rules["line_threshold"])
+    x0, y0, x1, y1 = nonwhite_bbox(closure, line_threshold, np)
+    crop = closure[y0:y1, x0:x1]
+    boundary = crop < line_threshold
+    radius = int(rules["boundary_close_radius"])
+    if ndimage is None:
+        # Only the visual split uses this path. Preserve SciPy's zero padding
+        # and 4-connectivity. The original classifier owns public region IDs.
+        import cv2
+        ink = boundary.astype(np.uint8)
+        if radius:
+            kernel = np.ones((3,3), np.uint8)
+            ink = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel, iterations=radius,
+                                   borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            ink = cv2.dilate(ink, kernel)
+        _, labels = cv2.connectedComponents(1 - ink, connectivity=4)
+        return labels, (x0, y0, x1, y1)
+    if radius:
+        structure = ndimage.generate_binary_structure(2, 2)
+        boundary = ndimage.binary_closing(boundary, structure=structure, iterations=radius)
+        boundary = ndimage.binary_dilation(boundary, structure=structure, iterations=1)
+    labels, _ = ndimage.label(~boundary, structure=ndimage.generate_binary_structure(2, 1))
+    return labels, (x0, y0, x1, y1)
 
 
 def enclosed_mask(line_mask, ndimage, np, minimum_area=100):
@@ -36,7 +72,7 @@ def enclosed_mask(line_mask, ndimage, np, minimum_area=100):
     if count == 0:
         return np.zeros_like(line_mask, dtype=bool)
     areas = np.bincount(labels.ravel(), minlength=count + 1)
-    outside = int(np.argmax(areas[1:]) + 1)
+    outside = np.concatenate((labels[0], labels[-1], labels[:, 0], labels[:, -1]))
     keep = np.ones(count + 1, dtype=bool)
     keep[0] = False
     keep[outside] = False
@@ -60,7 +96,10 @@ def dashed_site_mask(line_mask, ndimage, np):
         if not count:
             continue
         areas = np.bincount(candidates.ravel(), minlength=count + 1)
+        interiors = set(np.unique(candidates[filled & ~joined]))
         for label_id in np.argsort(areas[1:])[::-1] + 1:
+            if label_id not in interiors:
+                continue
             ratio = float(areas[label_id]) / float(frame_area)
             if 0.10 <= ratio <= 0.90:
                 return candidates == int(label_id), radius, ratio
@@ -86,16 +125,9 @@ def main() -> None:
 
     closure = read_gray(roles["select_all"]["png"], np, Image)
     line_threshold = int(rules["line_threshold"])
-    x0, y0, x1, y1 = nonwhite_bbox(closure, line_threshold, np)
+    labels, (x0, y0, x1, y1) = labels_for_closure(closure, config, ndimage, np)
     crop = closure[y0:y1, x0:x1]
-    boundary = crop < line_threshold
-    radius = int(rules["boundary_close_radius"])
-    if radius:
-        structure = ndimage.generate_binary_structure(2, 2)
-        boundary = ndimage.binary_closing(boundary, structure=structure, iterations=radius)
-        boundary = ndimage.binary_dilation(boundary, structure=structure, iterations=1)
-    free = ~boundary
-    labels, count = ndimage.label(free, structure=ndimage.generate_binary_structure(2, 1))
+    count = int(labels.max())
     areas = np.bincount(labels.ravel(), minlength=count + 1)
 
     site_mask = None
@@ -119,15 +151,7 @@ def main() -> None:
         raw = gray < evidence_threshold
         if semantic == "building":
             mask = enclosed_mask(raw, ndimage, np, minimum_area=max(100, int(rules["minimum_region_pixels"])))
-        elif semantic == "water":
-            mask = np.zeros_like(raw, dtype=bool)
-            if "evidence_water_boundary" in roles:
-                boundary_gray = read_gray(roles["evidence_water_boundary"]["png"], np, Image)[y0:y1, x0:x1]
-                mask |= enclosed_mask(boundary_gray < evidence_threshold, ndimage, np, minimum_area=max(50, int(rules["minimum_region_pixels"])))
-            if "evidence_water_pattern" in roles:
-                pattern_gray = read_gray(roles["evidence_water_pattern"]["png"], np, Image)[y0:y1, x0:x1]
-                mask |= ndimage.binary_dilation(pattern_gray < evidence_threshold, iterations=2)
-        elif semantic in ("lawn", "shrub"):
+        elif semantic in ("water", "lawn", "shrub"):
             mask = np.zeros_like(raw, dtype=bool)
             boundary_role = f"evidence_{semantic}_boundary"
             pattern_role = f"evidence_{semantic}_pattern"
@@ -215,8 +239,7 @@ def main() -> None:
             "evidence_density": {k: round(v, 7) for k, v in densities.items()}
         }
         region_items.append(item)
-        region_mask = labels == label_id
-        preview_pixels[region_mask] = palette[semantic]
+        preview_pixels[sy, sx][local] = palette[semantic]
 
     preview = Image.fromarray(preview_pixels, mode="RGB")
     draw = ImageDraw.Draw(preview)
@@ -242,7 +265,7 @@ def main() -> None:
         target_width = int(round(media_box.width * 600.0 / 72.0))
         target_height = int(round(media_box.height * 600.0 / 72.0))
         helper_pixels = np.full(closure.shape, 255, dtype=np.uint8)
-        helper_pixels[y0:y1, x0:x1][boundary] = 0
+        helper_pixels[y0:y1, x0:x1][labels == 0] = 0
         magic_wand_helper = str(Path(args.magic_wand_helper).resolve())
         helper_image = Image.fromarray(helper_pixels, mode="L").convert("1").resize(
             (target_width, target_height),

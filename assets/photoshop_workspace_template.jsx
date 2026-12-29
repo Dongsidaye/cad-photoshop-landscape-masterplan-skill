@@ -1,14 +1,7 @@
 app.preferences.rulerUnits = Units.PIXELS;
 app.displayDialogs = DialogModes.NO;
 
-function readJson(path) {
-    var file = new File(path);
-    file.encoding = 'UTF-8';
-    if (!file.open('r')) throw new Error('Cannot open job: ' + path);
-    var data = eval('(' + file.read() + ')');
-    file.close();
-    return data;
-}
+__SHARED_JSX_read_json__
 
 function openPdf(path, dpi, antiAlias) {
     var options = new PDFOpenOptions();
@@ -81,11 +74,7 @@ function copyHelperLayer(target, path, name, group, dpi) {
 var job = readJson(__JOB_PATH__);
 var progressFile = new File(job.workspace_psd + '.progress.txt');
 progressFile.encoding = 'UTF-8';
-function progress(message) {
-    progressFile.open('a');
-    progressFile.writeln(message);
-    progressFile.close();
-}
+__SHARED_JSX_progress__
 progress('start');
 var base = openPdf(job.pdfs.base_lineart, job.dpi);
 var width = base.width.value;

@@ -27,6 +27,14 @@ assets/replace_visible_cad_with_thin_template.jsx
 assets/restore_runway_visibility_template.jsx
 assets/save_runway_final_template.jsx
 assets/save_thinline_final_template.jsx
+assets/shared-jsx/color.jsx
+assets/shared-jsx/find_item.jsx
+assets/shared-jsx/find_layer.jsx
+assets/shared-jsx/find_target.jsx
+assets/shared-jsx/load_transparency.jsx
+assets/shared-jsx/open_pdf.jsx
+assets/shared-jsx/progress.jsx
+assets/shared-jsx/read_json.jsx
 docs/badges/NOTICE.md
 docs/badges/antigravity.svg
 docs/badges/canvas.svg

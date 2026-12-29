@@ -1,6 +1,5 @@
 """Test local material probes and bounded road connectivity."""
-import cv2
-import numpy as np
+from studio.audit import route_matches
 from studio.common import CODES
 
 
@@ -24,11 +23,7 @@ def check_map(codes, rules):
         if not (0 <= x < r <= w and 0 <= y < b <= h and len(points) >= 2
                 and all(x <= u < r and y <= v < b for u, v in points)):
             raise ValueError('通路或检查范围越界')
-        # Crop before labeling so an off-site detour cannot mask a break.
-        hard = codes[y:b, x:r] == CODES['hard']
-        _, ids = cv2.connectedComponents(hard.astype(np.uint8), connectivity=4)
-        labels = {int(ids[v-y, u-x]) for u, v in points}
-        if 0 in labels or len(labels) != 1:
+        if not route_matches(codes,points,['hard'],rule['clip']):
             breaks.append(rule['name'])
     return dict(points=len(rules['checks']), routes=len(rules['routes']),
                 failedPoints=misses, brokenRoutes=breaks, passed=not (misses or breaks))

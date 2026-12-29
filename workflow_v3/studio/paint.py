@@ -8,11 +8,18 @@ from .source import STRUCTURE
 def shadow(mask,steps):
     if type(steps)!=int or not 1<=steps<=120:raise ValueError('投影步数应为 1 至 120 的整数')
     # (0,0), (-1,0), (-1,-1), (-2,-1), ... Max union, zero outside.
+    n=min(steps,min(mask.shape)-1)
     out=mask.copy()
-    for i in range(steps):
-        if i+1>=min(mask.shape):break
-        np.maximum(out[:len(mask)-i,:-i-1],mask[i:,i+1:],out=out[:len(mask)-i,:-i-1])
-        np.maximum(out[:-i-1,:-i-1],mask[i+1:,i+1:],out=out[:-i-1,:-i-1])
+    if n<=0:return out
+    # Grow a contiguous union of diagonal shifts [0,length) by at most
+    # doubling. Then add the horizontal half-steps and final diagonal.
+    length=1
+    while length<n:
+        d=min(length,n-length)
+        out[:-d,:-d]=np.maximum(out[:-d,:-d],out[d:,d:])
+        length+=d
+    out[:,:-1]=np.maximum(out[:,:-1],out[:,1:])
+    np.maximum(out[:-n,:-n],mask[n:,n:],out=out[:-n,:-n])
     return out
 
 def layer(key,name,c,kind="overlay",opacity=100):
@@ -128,9 +135,24 @@ def compose(img,alpha,hex,opacity):
     bb=cv2.boundingRect(alpha)
     if not bb[2]:return
     x,y,w,h=bb
-    base=np.array(rgb(hex),np.float32)
+    color=rgb(hex)
+    if opacity==100 and not cv2.countNonZero(cv2.inRange(alpha,1,254)):
+        # Exact solid fill without float conversion or allocating an RGB canvas.
+        roi=img[y:y+h,x:x+w]
+        mask=alpha[y:y+h,x:x+w]
+        cv2.bitwise_xor(roi,roi,dst=roi,mask=mask)
+        cv2.add(roi,(*color,0),dst=roi,mask=mask)
+        return
+    base=np.array(color,np.float32)
     for top in range(y,y+h,250):
         s=np.s_[top:min(top+250,y+h),x:x+w]
+        a=alpha[s]
+        count=cv2.countNonZero(a)
+        if not count:continue
+        if count<a.size//5:
+            # Antialiased CAD lines often span the image but cover very little of it.
+            u,v=cv2.findNonZero(a).reshape(-1,2).T
+            s=(v+top,u+x)
         t=alpha[s][...,None].astype(np.float32)*(opacity/25500)
         img[s]=(img[s]*(1-t)+base*t+.5).astype(np.uint8)
 
@@ -146,7 +168,7 @@ def render(root,folder,labels,objects,meta,steps=32):
         layers.append(spec)
         compose(img,m,spec["hex"],spec["opacity"])
     def material(k):
-        return (codes==CODES[k]).astype(np.uint8)*255
+        return cv2.compare(codes,CODES[k],cv2.CMP_EQ)
     for k,(n,c) in MATERIALS.items():
         if k not in ('building','wall'):put(layer(k,n,c,'material'),material(k))
     layout=read_layout(root)

@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
 from pathlib import Path
 
+from _common import CLASSES, IMPORT_ROLES
 from photoshop_mcp_client import PhotoshopMcpSession
 
 
@@ -43,14 +45,19 @@ def submit(session: PhotoshopMcpSession, script: Path, marker: Path, timeout: in
         raise RuntimeError(f"Photoshop failed during {script.name}: {fatal}")
 
 
-def classification_completed(report: Path) -> bool:
-    if not report.exists():
-        return False
+def classification_completed(report: Path, since: float = 0) -> bool:
     try:
-        lines = report.read_text(encoding="utf-8").splitlines()
+        if report.stat().st_mtime < since:
+            return False
+        lines = report.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeError):
         return False
-    return "completed=true" in lines
+    fields = [line for line in lines if line.startswith(("class=", "requested=", "accepted=", "completed=", "fatal="))]
+    if len(fields) != 4 or fields[0] != "class="+report.stem or lines[-1] != "completed=true" or fields[-1] != lines[-1]:
+        return False
+    requested = re.fullmatch(r"requested=([0-9]{1,10})", fields[1])
+    accepted = re.fullmatch(r"accepted=([0-9]{1,10})", fields[2])
+    return bool(requested and accepted and int(accepted[1]) <= int(requested[1]))
 
 
 def main() -> None:
@@ -75,15 +82,18 @@ def main() -> None:
             submit(session, output / "photoshop-resume-workspace.jsx", Path(job["workspace_open_done"]), args.step_timeout)
         else:
             submit(session, output / "photoshop-open-workspace.jsx", Path(job["workspace_open_done"]), args.step_timeout)
-            for role in ("building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper"):
+            for role in IMPORT_ROLES:
                 submit(session, output / f"photoshop-import-{role}.jsx", output / f"photoshop-import-{role}.done", args.step_timeout)
         if not args.resume_finalize:
-            for class_name in ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water"):
+            for class_name in CLASSES:
                 report = reports / f"{class_name}.txt"
-                if args.resume_workspace and classification_completed(report):
+                script = output / f"photoshop-apply-{class_name}.jsx"
+                if args.resume_workspace and classification_completed(report, max(job_path.stat().st_mtime, script.stat().st_mtime)):
                     print(f"Skipping completed Photoshop class: {class_name}")
                     continue
-                submit(session, output / f"photoshop-apply-{class_name}.jsx", report, args.step_timeout)
+                submit(session, script, report, args.step_timeout)
+                if not classification_completed(report):
+                    raise RuntimeError(f"Missing or incomplete classification report: {report.name}")
         if job.get("reference_psd"):
             submit(session, output / "photoshop-apply-reference-styles.jsx", Path(job["style_done"]), args.step_timeout)
         submit(session, output / "photoshop-finalize.jsx", Path(job["preview_jpg"]), args.step_timeout)

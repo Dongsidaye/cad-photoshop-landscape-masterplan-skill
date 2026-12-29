@@ -29,17 +29,7 @@ function findTargetDocument() {
     throw new Error('Target landscape document is not open');
 }
 
-function findLayer(container, name) {
-    for (var i = 0; i < container.layers.length; i++) {
-        var layer = container.layers[i];
-        if (layer.name == name) return layer;
-        if (layer.typename == 'LayerSet') {
-            var nested = findLayer(layer, name);
-            if (nested) return nested;
-        }
-    }
-    return null;
-}
+__SHARED_JSX_find_layer__
 
 function findPath(doc, path) {
     var parts = path.split('/');

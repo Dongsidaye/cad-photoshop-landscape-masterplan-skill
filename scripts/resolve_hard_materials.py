@@ -43,11 +43,6 @@ def main() -> None:
     used: set[str] = set()
     for name in ("light", "medium", "dark"):
         patterns = list(materials[name].get("patterns", []))
-        if not patterns:
-            available = ", ".join(f"{key} ({count})" for key, count in sorted(observed.items()))
-            raise RuntimeError(
-                f"hard_materials.{name}.patterns is empty. Inspect the reported Hatch styles and map it explicitly. Available: {available}"
-            )
         matches = [key for key in observed if key in patterns or key.split("|", 1)[0] in patterns]
         if not matches:
             raise RuntimeError(f"No observed Hatch style matched hard_materials.{name}.patterns: {patterns}")

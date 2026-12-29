@@ -18,6 +18,20 @@ def matches(m,expected,name):
     if m.shape!=expected.shape or m.dtype!=expected.dtype or not np.array_equal(m,expected):
         raise ValueError(f"像素不符 · {name}")
 
+def route_matches(codes,points,materials,clip=None):
+    """A single point needs a lookup. A route needs 4-connectivity within the clip."""
+    h,w=codes.shape
+    x0,y0,x1,y1=clip or (0,0,w,h)
+    if not (0<=x0<x1<=w and 0<=y0<y1<=h):raise ValueError("校核范围无效")
+    if not points or any(not (0<=x<w and 0<=y<h) for x,y in points):raise ValueError("校核点无效")
+    values=[CODES[k] for k in materials]
+    if any(not (x0<=x<x1 and y0<=y<y1) or codes[y,x] not in values for x,y in points):
+        return False
+    if len(points)==1:return True
+    mask=np.isin(codes[y0:y1,x0:x1],values).astype('uint8')
+    _,ids=cv2.connectedComponents(mask,connectivity=4)
+    return len({int(ids[y-y0,x-x0]) for x,y in points})==1
+
 def verify(root,folder,strict=True):
     project=read(root/'project.json')
     rev=read(folder/'studio.json')
@@ -71,6 +85,7 @@ def verify(root,folder,strict=True):
     expected.extend(layout['lines'])
     if specs!=expected or ('fire' in names and names[-1]!='fire'):raise ValueError('图层、样式或顺序不符')
     for s in specs:
+        if s['kind']=='appearance':continue  # compared to regenerated paving above
         k=s['id']; m=load(folder/s['file'])
         if s['kind']=='material':
             matches(m,(codes==CODES[k]).astype('uint8')*255,k)
@@ -88,19 +103,7 @@ def verify(root,folder,strict=True):
     if approved:
         for extra in approved['checks']:
             if extra not in tests:tests.append(extra)
-    failures=[]
-    for rule in tests:
-        mask=np.isin(codes,[CODES[k]for k in rule['materials']])
-        if rule.get('clip'):
-            x0,y0,x1,y1=rule['clip']
-            if not (0<=x0<x1<=a.shape[1] and 0<=y0<y1<=a.shape[0]):raise ValueError("校核范围无效")
-            mask[:y0]=False;mask[y1:]=False;mask[:,:x0]=False;mask[:,x1:]=False
-        _,connected=cv2.connectedComponents(mask.astype('uint8'),connectivity=4)
-        points=rule['points']
-        if not points or any(not(0<=x<a.shape[1]and 0<=y<a.shape[0]) for x,y in points):
-            raise ValueError("校核点无效")
-        ids=[int(connected[y,x])for x,y in points]
-        if not ids[0] or len(set(ids))!=1:failures.append(rule["name"])
+    failures=[r['name'] for r in tests if not route_matches(codes,r['points'],r['materials'],r.get('clip'))]
     total=int(np.count_nonzero(a))
     blockers=[] if approved else list(project["sourceWarnings"])+['尚未登记整图与局部目检']
     if pending:blockers.append("有未确认的对象")

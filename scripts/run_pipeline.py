@@ -6,6 +6,14 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from functools import cache
+
+if __package__:
+    from . import render_js
+    from ._common import CLASSES, IMPORT_ROLES
+else:
+    import render_js
+    from _common import CLASSES, IMPORT_ROLES
 
 
 def run(*args: str) -> None:
@@ -92,15 +100,21 @@ def main() -> None:
         prepare_args += ["--reference-psd", args.reference_psd]
     run(*prepare_args)
     (output / "photoshop-classification-reports").mkdir(parents=True, exist_ok=True)
-    run(str(scripts / "render_js.py"), "--template", str(assets / "photoshop_workspace_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-open-workspace.jsx"))
-    run(str(scripts / "render_js.py"), "--template", str(assets / "photoshop_resume_workspace_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-resume-workspace.jsx"))
-    for role in ("building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper"):
-        run(str(scripts / "render_js.py"), "--template", str(assets / "photoshop_import_workspace_asset_template.jsx"), "--job", str(job), "--workspace-role", role, "--output", str(output / f"photoshop-import-{role}.jsx"))
-    run(str(scripts / "render_js.py"), "--template", str(assets / "finalize_photoshop_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-finalize.jsx"))
+    # A cache belongs to one immutable job. Never reuse a prior run's classification.
+    load = cache(render_js.read_json)
+    def render(template, name, *options):
+        render_js.main(["--template", str(assets/f"{template}_template.jsx"), "--job", str(job),
+                        "--output", str(output/f"photoshop-{name}.jsx"), *options], load=load)
+
+    render("photoshop_workspace", "open-workspace")
+    render("photoshop_resume_workspace", "resume-workspace")
+    for role in IMPORT_ROLES:
+        render("photoshop_import_workspace_asset", f"import-{role}", "--workspace-role", role)
+    render("finalize_photoshop", "finalize")
     if args.reference_psd:
-        run(str(scripts / "render_js.py"), "--template", str(assets / "apply_reference_styles_template.jsx"), "--job", str(job), "--output", str(output / "photoshop-apply-reference-styles.jsx"))
-    for class_name in ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water"):
-        run(str(scripts / "render_js.py"), "--template", str(assets / "apply_classification_template.jsx"), "--job", str(job), "--classification", str(classification), "--class-name", class_name, "--output", str(output / f"photoshop-apply-{class_name}.jsx"))
+        render("apply_reference_styles", "apply-reference-styles")
+    for name in CLASSES:
+        render("apply_classification", f"apply-{name}", "--classification", str(classification), "--class-name", name)
     if args.execute_photoshop:
         run(str(scripts / "run_photoshop_pipeline.py"), "--job", str(job), "--output-dir", str(output))
     print(job)

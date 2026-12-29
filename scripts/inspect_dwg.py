@@ -2,18 +2,10 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import uuid
 from pathlib import Path
 
-from _common import read_text_auto, run_accoreconsole, script_path, trust_lisp_directory, write_json
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+from _common import sha256_file, read_text_auto, run_accoreconsole, script_path, trust_lisp_directory, write_json
 
 
 def main() -> None:
@@ -29,7 +21,9 @@ def main() -> None:
     output = Path(args.output).resolve()
     work = output.parent / ".cad-inspect"
     work.mkdir(parents=True, exist_ok=True)
-    tsv = work / "manifest.tsv"
+    # Never bind an old TSV to a newly inspected drawing on a silent console failure.
+    revision = sha256_file(dwg)
+    tsv = work / f"manifest-{uuid.uuid4().hex}.tsv"
     lisp = Path(__file__).with_name("inspect_dwg.lsp")
     scr = work / "inspect.scr"
     scr.write_text(
@@ -77,9 +71,12 @@ def main() -> None:
             })
     if not frame:
         raise RuntimeError(f"Layer {args.frame_layer!r} did not define a frame")
+    if sha256_file(dwg) != revision:
+        raise RuntimeError("DWG changed during inspection; inspect again")
+    tsv.replace(work / "manifest.tsv")
     write_json(output, {
         "dwg": str(dwg),
-        "dwg_sha256": sha256_file(dwg),
+        "dwg_sha256": revision,
         "frame_layer": args.frame_layer,
         "frame": frame,
         "layers": sorted(set(layers), key=str.casefold),

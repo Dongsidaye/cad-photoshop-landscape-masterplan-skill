@@ -3,55 +3,38 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-
-def load_deps():
-    deps = Path(__file__).resolve().parents[2] / "python_deps"
-    if deps.exists():
-        sys.path.insert(0, str(deps))
-    import numpy as np
-    from PIL import Image, ImageDraw
-    from scipy import ndimage
-    return np, Image, ImageDraw, ndimage
-
-
-def labels_for_closure(gray, config, ndimage, np):
-    threshold = int(config["classification"]["line_threshold"])
-    ys, xs = np.nonzero(gray < threshold)
-    if not len(xs):
-        raise RuntimeError("The select_all raster has no linework")
-    x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
-    boundary = gray[y0:y1, x0:x1] < threshold
-    radius = int(config["classification"]["boundary_close_radius"])
-    if radius:
-        structure = ndimage.generate_binary_structure(2, 2)
-        boundary = ndimage.binary_closing(boundary, structure=structure, iterations=radius)
-        boundary = ndimage.binary_dilation(boundary, structure=structure, iterations=1)
-    labels, _ = ndimage.label(~boundary, structure=ndimage.generate_binary_structure(2, 1))
-    return labels, (x0, y0, x1, y1)
+if __package__:
+    from .classify_regions import labels_for_closure, load_deps
+else:
+    from classify_regions import labels_for_closure, load_deps
 
 
 def kmeans_1d(values, np):
-    if len(values) < 3 or len(np.unique(values)) < 3:
+    distinct = np.unique(values)
+    if len(distinct) < 3:
         raise RuntimeError("Visual paving evidence has fewer than three distinct texture levels")
-    centers = np.quantile(values, [0.2, 0.5, 0.8]).astype(float)
-    for _ in range(60):
-        distances = np.abs(values[:, None] - centers[None, :])
-        assignment = distances.argmin(axis=1)
-        updated = centers.copy()
-        for index in range(3):
-            members = values[assignment == index]
-            if len(members):
-                updated[index] = float(members.mean())
-        if np.allclose(updated, centers, atol=1e-5):
+    # Preserve the previous solution when all buckets are populated. For
+    # coincident quantiles, retry from three observed values instead.
+    initial = np.quantile(values, [0.2, 0.5, 0.8])
+    for start in (initial, distinct[[0, len(distinct)//2, -1]]):
+        centers = start.astype(float)
+        for _ in range(60):
+            assignment = np.abs(values[:, None] - centers).argmin(axis=1)
+            updated = centers.copy()
+            for index in range(3):
+                members = values[assignment == index]
+                if len(members):
+                    updated[index] = float(members.mean())
+            if np.allclose(updated, centers, atol=1e-5):
+                break
+            centers = updated
+        if len(np.unique(assignment)) == 3:
             break
-        centers = updated
-    order = np.argsort(centers)
-    labels = np.empty(3, dtype=int)
-    for rank, original in enumerate(order):
-        labels[original] = rank
+    else:
+        raise RuntimeError("The three paving clusters collapsed; inspect texture levels")
+    labels = np.argsort(np.argsort(centers))
     return assignment, centers, labels
 
 
@@ -64,7 +47,7 @@ def main() -> None:
     parser.add_argument("--preview", required=True)
     args = parser.parse_args()
 
-    np, Image, ImageDraw, ndimage = load_deps()
+    np, Image, ImageDraw, ndimage = load_deps(fast_partition=True)
     classification = json.loads(Path(args.classification).read_text(encoding="utf-8"))
     raster = json.loads(Path(args.raster_manifest).read_text(encoding="utf-8"))
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
@@ -77,7 +60,15 @@ def main() -> None:
     closure = np.asarray(Image.open(raster["roles"]["select_all"]["png"]).convert("L"), dtype=np.uint8)
     texture = np.asarray(Image.open(raster["roles"]["texture_hard"]["png"]).convert("L"), dtype=np.uint8)
     labels, (x0, y0, x1, y1) = labels_for_closure(closure, config, ndimage, np)
+    if texture.shape != closure.shape:
+        raise RuntimeError("Closure and texture must have the same canvas")
     texture = texture[y0:y1, x0:x1]
+    # Aggregate once per component. Multiple seeds may refer to the same
+    # connected region, including a large component spanning the page.
+    flat = labels.ravel()
+    areas = np.bincount(flat)
+    ink = np.bincount(flat, weights=(255 - texture).ravel())
+    covered = np.bincount(flat, weights=(texture < 238).ravel())
     scale = float(classification["scale"])
     scores: list[float] = []
     records: list[tuple[dict, int, float, float]] = []
@@ -90,11 +81,8 @@ def main() -> None:
         label = int(labels[py, px])
         if label == 0:
             raise RuntimeError(f"Hard region seed hits the closure boundary: {region['id']}")
-        region_mask = labels == label
-        gray = texture[region_mask].astype(float)
-        ink = 255.0 - gray
-        coverage = float((gray < 238.0).mean())
-        score = float(ink.mean() + coverage * 80.0)
+        coverage = float(covered[label] / areas[label])
+        score = float(ink[label] / areas[label] + coverage * 80.0)
         scores.append(score)
         records.append((region, label, score, coverage))
 
@@ -102,15 +90,15 @@ def main() -> None:
     class_names = ("hard_light", "hard_medium", "hard_dark")
     base = dict(classification["classes"]["hard"])
     groups = {name: [] for name in class_names}
-    region_materials: list[tuple[int, str]] = []
-    for index, (region, _, score, coverage) in enumerate(records):
+    material_ids = np.zeros(len(areas), dtype=np.uint8)
+    for index, (region, label, score, coverage) in enumerate(records):
         material = class_names[int(ranks[int(assignments[index])])]
         item = dict(region)
         item["class"] = material
         item["visual_texture_score"] = round(score, 5)
         item["visual_texture_coverage"] = round(coverage, 6)
         groups[material].append(item)
-        region_materials.append((records[index][1], material))
+        material_ids[label] = int(ranks[assignments[index]]) + 1
 
     classification["classes"]["hard"] = dict(base, points=[], regions=[])
     for name in class_names:
@@ -125,11 +113,10 @@ def main() -> None:
     preview = Image.open(classification["preview"]).convert("RGB")
     if preview.size != (labels.shape[1], labels.shape[0]):
         raise RuntimeError(f"Classification preview size {preview.size} does not match closure labels {(labels.shape[1], labels.shape[0])}")
-    pixels = np.asarray(preview).copy()
-    colors = {"hard_light": (212, 213, 208), "hard_medium": (167, 169, 162), "hard_dark": (115, 118, 111)}
-    for label, material in region_materials:
-        pixels[labels == label] = colors[material]
-    preview = Image.fromarray(pixels, mode="RGB")
+    colors = np.array([(0,0,0), (212,213,208), (167,169,162), (115,118,111)], dtype=np.uint8)
+    ids = material_ids[labels]
+    # Keep all unclassified pixels and boundary artwork from the input.
+    preview.paste(Image.fromarray(colors[ids]), mask=Image.fromarray(ids != 0))
     draw = ImageDraw.Draw(preview)
     for name, group in classification["classes"].items():
         for item in group.get("regions", []):

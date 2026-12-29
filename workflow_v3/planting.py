@@ -56,21 +56,28 @@ def split_beds(folder,labels,rows,gates,cfg):
     reasons = ['水景圆弧与两段路缘局部接合，沿南侧和转角内缘分出种植带',
                '绿带西半段仍为硬地，仅取相邻门柱间的硬地部分',
                '东端按院墙和路缘端点推断收口，保留相邻路面']
-    notes = []
+    check(protected.shape==labels.shape,'门头蒙版尺寸不匹配')
+    check(len(rows)+3<=np.iinfo(labels.dtype).max,'种植带索引越界')
+    notes, pending = [], []
     for i,((x,y),reason) in enumerate(zip(cfg["seeds"],reasons,strict=True)):
         p, = (p for p in faces if p.contains(sg.Point(x,y)))
         check(p.is_valid and 5<2*p.area/p.length<20 and p.area<9200 and
               joints.intersection(p.buffer(-.2)).length==0, '植带未闭合或穿越铺装分隔')
         l,t,r,b = np.rint(p.bounds).astype(int)
+        check(0<=l<=x<=r<labels.shape[1] and 0<=t<=y<=b<labels.shape[0],'种植带超出画布')
         yy,xx = np.mgrid[t:b+1,l:r+1]
         area = sg.contains_xy(p,xx,yy) & (labels[yy,xx]==owner) & ~protected[yy,xx]
         n,cc = cv2.connectedComponents(area.astype('uint8'),connectivity=4)
         check(n==2 and cc[y-t,x-l] and int(area.sum())==cfg['bedPixels'][i],'种植带范围变动')
+        check(all(not p.equals(q) for q,_,_ in pending),'种植带重复')
+        pending.append((p,yy[area],xx[area]))
+        notes.append(dict(seed=[x,y],pixels=int(area.sum()),reason=reason,outline=sg.get_coordinates(p.exterior).tolist()))
+    # Commit only after all three faces, counts and protected pixels pass.
+    for (_,ys,xs),reason in zip(pending,reasons,strict=True):
         index = len(rows)+1
-        labels[yy[area],xx[area]] = index
+        labels[ys,xs] = index
         rows.append(dict(index=index,material='shrub',name='灌木',role='split',parentId=src['id'],
                          status='review',edited=True,reason=reason))
-        notes.append(dict(seed=[x,y],pixels=int(area.sum()),reason=reason,outline=sg.get_coordinates(p.exterior).tolist()))
     src.update(reason='分出三段已指认的灌木带，余下硬地仍需复核')
     return dict(beds=notes,arcGapPx=gaps,inferredStop=ends)
 

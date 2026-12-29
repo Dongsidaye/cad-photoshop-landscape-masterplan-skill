@@ -7,6 +7,7 @@ from swatches import swatches
 import viewer
 import re, argparse, datetime, shutil, os
 from tempfile import TemporaryDirectory
+from pathlib import PureWindowsPath
 
 def existing(path):
     src=path.resolve(strict=True)
@@ -19,7 +20,7 @@ def existing(path):
 def safe_name(title):
     check(isinstance(title,str) and 0<len(title)<=100 and not re.search(r'[<>:"/\\|?*\x00-\x1f]',title)
           and title==title.strip(' .'),'项目名无法作为本地文件名')
-    reserved=os.path.isreserved(title) if hasattr(os.path,'isreserved') else Path(title).is_reserved()
+    reserved=os.path.isreserved(title) if hasattr(os.path,'isreserved') else PureWindowsPath(title).is_reserved()
     check(not reserved and title.lower() not in ('stage','关闭效果','关闭门头投影','建筑门头白底'),'与系统或校验文件重名')
     return title
 def choose():
@@ -42,10 +43,12 @@ def publish(out,lib,jobs):
         m=read(p/'任务.json')
         safe_name(m['name'])
         stats=evaluate(p,lib,folder)
-        verified.append((p,m,stats))
+        if (p/'对象工坊').is_dir():
+            check(folder is not None and folder.parent==p/'对象工坊','衍生项目目录不一致')
+        verified.append((p,m,stats,folder))
         print(m['name'],'已复核',stats['styled'],'个样式层',stats['effects'],'项效果',flush=True)
     out.mkdir(parents=True,exist_ok=False)
-    for p,m,stats in verified:
+    for p,m,stats,folder in verified:
         dest=out/m['name'];dest.mkdir()
         for f,digest in stats['files'].items():
             export_copy(p/f,dest/f)
@@ -53,7 +56,6 @@ def publish(out,lib,jobs):
         export_copy(p/'任务.json',dest/'图层清单.json')
         export_copy(p/'PS会话.json',dest/'PS会话.json')
         if (p/'对象工坊').is_dir():
-            check(folder.parent==p/'对象工坊','衍生项目目录不一致')
             shutil.copytree(folder.parent,dest/'对象工坊')
             from studio.audit import verify
             derived=dest/'对象工坊'/folder.name

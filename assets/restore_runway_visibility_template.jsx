@@ -11,17 +11,7 @@ function findDoc() {
     }
     throw new Error('Target landscape document is not open');
 }
-function findLayer(container, name) {
-    for (var i = 0; i < container.layers.length; i++) {
-        var layer = container.layers[i];
-        if (layer.name == name) return layer;
-        if (layer.typename == 'LayerSet') {
-            var nested = findLayer(layer, name);
-            if (nested) return nested;
-        }
-    }
-    return null;
-}
+__SHARED_JSX_find_layer__
 var doc = findDoc();
 app.activeDocument = doc;
 var visibleGroups = ['建筑', '硬质', '绿化', '塑胶', '水体', 'CAD线稿'];

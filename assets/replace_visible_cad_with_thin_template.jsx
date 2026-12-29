@@ -2,28 +2,9 @@ app.preferences.rulerUnits = Units.PIXELS;
 app.displayDialogs = DialogModes.NO;
 var spec = __THIN_SPEC__;
 
-function openPdf(path, dpi) {
-    var options = new PDFOpenOptions();
-    options.antiAlias = true;
-    options.bitsPerChannel = BitsPerChannelType.EIGHT;
-    options.cropPage = CropToType.MEDIABOX;
-    options.mode = OpenDocumentMode.RGB;
-    options.resolution = dpi;
-    options.suppressWarnings = true;
-    return app.open(new File(path), options);
-}
+__SHARED_JSX_open_pdf__
 
-function findLayer(container, name) {
-    for (var i = 0; i < container.layers.length; i++) {
-        var layer = container.layers[i];
-        if (layer.name == name) return layer;
-        if (layer.typename == 'LayerSet') {
-            var nested = findLayer(layer, name);
-            if (nested) return nested;
-        }
-    }
-    return null;
-}
+__SHARED_JSX_find_layer__
 
 function findTarget() {
     for (var i = 0; i < app.documents.length; i++) {

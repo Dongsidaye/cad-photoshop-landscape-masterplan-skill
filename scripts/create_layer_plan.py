@@ -5,6 +5,11 @@ import argparse
 import json
 from pathlib import Path
 
+if __package__:
+    from ._common import PIPELINE_REQUIRED_EXPORTS
+else:
+    from _common import PIPELINE_REQUIRED_EXPORTS
+
 
 EXPORT_META = {
     "select_all": ("统一闭合选区辅助线稿", "Photoshop 魔棒的共同闭合边界，必须覆盖需要填色的全部区域。", True),
@@ -19,8 +24,6 @@ EXPORT_META = {
     "texture_shrub": ("灌木纹理", "叠加到灌木填色上。", False),
     "texture_water": ("水体纹理", "叠加到水体填色上。", False),
 }
-
-PIPELINE_REQUIRED_EXPORTS = {"select_all", "select_building", "select_hard", "select_green"}
 
 
 def markdown_cell(value: object) -> str:

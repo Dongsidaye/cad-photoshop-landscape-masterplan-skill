@@ -2,17 +2,7 @@ app.displayDialogs = DialogModes.NO;
 var spec = __MAGIC_SPEC__;
 var doc = app.activeDocument;
 
-function findLayer(container, name) {
-    for (var i = 0; i < container.layers.length; i++) {
-        var item = container.layers[i];
-        if (item.name == name) return item;
-        if (item.typename == 'LayerSet') {
-            var nested = findLayer(item, name);
-            if (nested) return nested;
-        }
-    }
-    return null;
-}
+__SHARED_JSX_find_item__
 
 function magicWand(point) {
     var desc = new ActionDescriptor();

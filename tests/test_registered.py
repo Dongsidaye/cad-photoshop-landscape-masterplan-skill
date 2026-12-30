@@ -53,6 +53,57 @@ def reseal(out):
 
 
 class RegisteredPipeline(TestCase):
+    @given(st.integers(4,10), st.sampled_from(['evidenceFaces','owners','unknownPixels']))
+    @settings(max_examples=7,deadline=None)
+    def test_failed_verification_releases_owner_storage_even_with_a_retained_error(self,width,field):
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            write(root/'case.json',strip(root,width))
+            out=root/'draft'
+            run(root/'case.json',out)
+            audit=load_json(out/'audit.json')
+            audit[field]='bad'
+            write(out/'audit.json',audit)
+            reseal(out)
+            errors=[]
+            try:
+                verify_revision(out)
+            except ValueError as error:
+                errors.append(error)
+            self.assertEqual(len(errors),1)
+            # Windows holds a memory-mapped file open if a traceback keeps
+            # a view alive. A failed temporary revision must remain disposable.
+            proof=out/'owners.npy'
+            backup=proof.read_bytes()
+            try:
+                proof.open('wb').close()
+                self.assertEqual(proof.stat().st_size,0)
+                proof.write_bytes(backup)
+            finally:
+                errors.clear()
+
+    @given(st.integers(4,11), st.booleans(), st.sampled_from(['cadVetoes','sampledMixedFaces','mixedFaces']))
+    @settings(max_examples=8,deadline=None)
+    def test_registered_raster_has_empty_cad_metadata_without_vector_disputes(self,width,legacy,orphan):
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            write(root/'case.json',strip(root,width))
+            out=root/'draft'
+            run(root/'case.json',out)
+            audit=load_json(out/'audit.json')
+            self.assertEqual(audit['settings']['cad'],{})
+            if legacy:
+                audit.pop('strokeReplay')
+                (out/'source-inputs.json').unlink()
+                write(out/'audit.json',audit)
+                reseal(out)
+            self.assertEqual(verify_revision(out)['strokeReplay'],'legacy-geometry' if legacy else 'complete')
+            audit[orphan]={} if orphan=='cadVetoes' else 1
+            write(out/'audit.json',audit)
+            reseal(out)
+            with self.assertRaises(ValueError):
+                verify_revision(out)
+
     @settings(max_examples=8,deadline=None)
     @given(st.integers(5,12),st.sampled_from(['missing','changed','extra','silent upgrade','false check']))
     def test_offline_receipt_binds_the_folder_and_does_not_promote_a_draft(self,w,fault):

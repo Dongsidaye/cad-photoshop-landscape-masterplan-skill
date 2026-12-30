@@ -370,7 +370,9 @@ def cad_disputes(audit, owners, marked, inside, hops):
     """Reconstruct the mandatory disputed subset without trusting a display mask."""
     keys=('conflictFaces','splitCandidates','blockedCadFaces')
     if not any(key in audit for key in keys):
-        require(audit.get('settings',{}).get('cad') is None and
+        # Registered monochrome rasters use {}, while direct CAD extraction
+        # always carries a drawing digest and registration diagnostics.
+        require(audit.get('settings',{}).get('cad',{})=={} and
                 not any(k in audit for k in ('mixedFaces','sampledMixedFaces','ruleModelConflicts','cadVetoes')),
                 'CAD 争议面索引全部缺失')
         return None
@@ -744,11 +746,19 @@ def verify_revision(folder, *, snapshot=None):
             and type(audit['renderingVerified']) is bool,'材质建议或验收状态无效')
     legend={int(k):v for k,v in audit['settings']['legend'].items()}
     require(0 in legend and all(0<=k<ground.PENDING for k in legend),'材质图例无效')
-    owners=np.load(root/'owners.npy',mmap_mode='r',allow_pickle=False)
-    if snapshot is not None:
-        owners=owners.copy()
-    require(owners.dtype==np.int32 and fingerprint(owners)==audit['owners'],'分面与记录不一致')
-    shape=grid(owners.shape)
+    # Check shape and storage type before allocating a detached snapshot.
+    # A traceback holding the mapped array would lock a rejected file on Windows.
+    mapped=np.load(root/'owners.npy',mmap_mode='r',allow_pickle=False)
+    try:
+        if not isinstance(mapped,np.ndarray):
+            mapped.close()
+            raise ValueError('分面编号需要单个 NPY 数组')
+        shape=grid(mapped.shape)
+        require(mapped.dtype==np.int32,'分面类型无效')
+        owners=np.array(mapped,copy=True,order='C')
+    finally:
+        del mapped
+    require(fingerprint(owners)==audit['owners'],'分面与记录不一致')
     samples=load_json(root/'observations.json')
     n=audit['interiorFaces']+1
     require(1<n<=1000001,'无效的分面数量')

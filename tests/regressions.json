@@ -2539,6 +2539,45 @@
       "properties": [
         "test_cad_evidence.DeclaredEvidence.test_cad_replay_requires_all_dispute_roles_even_in_an_initial_revision"
       ]
+    },
+    {
+      "id": "registered-raster-provenance",
+      "title": "纯栅格项目的空 CAD 记录引起误拒",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "普通栅格输入或旧版栅格复核包没有矢量争议索引。",
+      "impact": "合规的配准线稿无法进入复算或核验。",
+      "cause": "把空映射与空值混用，误以为存在矢量 CAD 输入。",
+      "mitigation": "按入口契约认定空映射，仅当没有其他矢量争议证据时允许省略面索引。",
+      "invariant": "栅格与矢量分别核验，缺少索引的栅格不能携带孤立争议统计。",
+      "counterexample": "用三条带的配准线稿生成版本；去掉新增保护回执重放旧格式，再加入孤立混合计数。",
+      "limit": "真实来源依赖原始输入与封存可信。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_registered_raster_has_empty_cad_metadata_without_vector_disputes",
+        "test_cad_evidence.DeclaredEvidence.test_cad_replay_requires_all_dispute_roles_even_in_an_initial_revision"
+      ]
+    },
+    {
+      "id": "owner-storage-after-rejection",
+      "title": "核验异常持有分面文件映射",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "Windows 下保留失败异常，再清理临时版本或重新生成。",
+      "impact": "系统无法释放分面文件，次生文件占用错误会掩盖第一次失败。",
+      "cause": "异常回溯保留了只读映射对象。",
+      "mitigation": "先限制类型和图幅，脱离映射后核验，异常路径也释放文件引用。",
+      "invariant": "保留异常用于诊断不能阻碍重建临时分面文件。",
+      "counterexample": "更改样本数量并重新封存，在捕获到异常的情况下尝试重写临时 owners.npy。",
+      "limit": "针对核验器持有的映射。外部程序仍然可能独占文件，脱离映射也会占用一个整型网格的内存。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_failed_verification_releases_owner_storage_even_with_a_retained_error"
+      ]
     }
   ]
 }

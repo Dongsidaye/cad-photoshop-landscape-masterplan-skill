@@ -24,6 +24,18 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def check_binding(observations, expected, previous, old, marked, values):
+    """Enforce the same provenance for new decisions and offline replay."""
+    check(not np.any(previous & ~marked), '局部复核不能撤销旧样本。撤销后请使用常规重算。')
+    if 'reviewBase' in observations:
+        check(observations['reviewBase'] == expected or
+              (np.array_equal(values, old) and np.array_equal(marked, previous)),
+              '样本来自另一版复核页，请从当前父版本重新下载')
+    else:
+        check(not np.any(previous & (values != old)),
+              '旧格式样本只能追加，覆盖已确认材质需要当前复核页导出的样本')
+
+
 def overlay(state, owners, source, legend, required, observations, end, stats):
     old = state['audit']
     n = len(stats)
@@ -31,16 +43,9 @@ def overlay(state, owners, source, legend, required, observations, end, stats):
           and old['requiredCodes'] == required and np.array_equal(stats[:, 4], state['area'])
           and old.get('firstExteriorFace', n) == end, '局部复核的来源、分面或必采类别变更')
     labels, marked = bind_review(owners, source, list(legend), np.zeros(n, np.uint8), observations)
-    check(not np.any(state['marked'] & ~marked), '局部复核不能撤销旧样本。撤销后请使用常规重算。')
     values = np.where(marked, labels, state['values'])
     binding = dict(faces=state['files']['faces.npz'], material=old['materialDigest'])
-    if 'reviewBase' in observations:
-        check(observations['reviewBase'] == binding or
-              (np.array_equal(values, state['values']) and np.array_equal(marked, state['marked'])),
-              '样本来自另一版复核页，请从当前父版本重新下载')
-    else:
-        check(not np.any(state['marked'] & (values != state['values'])),
-              '旧格式样本只能追加，覆盖已确认材质需要当前复核页导出的样本')
+    check_binding(observations, binding, state['marked'], state['values'], marked, values)
     margin = state['margin'].copy()
     margin[marked] = 1
     queue = state['queue']
@@ -110,7 +115,7 @@ def record(root, state, audit, owners, material, marked, values, domain, nearest
         check(hash_file(root/('parent-'+name)) == digest, '保存过程中父版证据发生变化')
 
 
-def verify(root, manifest, audit, owners, material, marked, values, domain, nearest):
+def verify(root, manifest, audit, owners, material, marked, values, domain, nearest, observations):
     present = FILES & set(manifest)
     if not present and 'localEdit' not in audit:
         return
@@ -141,6 +146,8 @@ def verify(root, manifest, audit, owners, material, marked, values, domain, near
               and table['values'].shape == values.shape == table['marked'].shape,
               '父版分面数据类型不符')
         claims = np.column_stack((table['values'], table['marked'])).astype(np.uint8)
+    binding = dict(faces=parent['faces.npz'], material=parent_info['materialDigest'])
+    check_binding(observations, binding, claims[:, 1].astype(bool), claims[:, 0], marked, values)
     before = load(root/'parent-materials.png')
     repeated = compare(owners, material, marked, values, claims, before, domain,
                        audit['hops'], audit['closeArea'], nearest)

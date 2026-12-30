@@ -2500,6 +2500,45 @@
           "scope": "无归属格无法确定显示许可，面积上限也不能排除碰到图边的开口。"
         }
       ]
+    },
+    {
+      "id": "offline-review-base",
+      "title": "离线复核未执行与生成端相同的样本版本约束",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "改写已确认面后删除或替换输出样本的 reviewBase，重新登记该文件摘要。",
+      "impact": "离线核验通过的修订无法通过同一父版重新生成。",
+      "cause": "生成时验证样本来源，离线却只比对决定表、位置与材质。",
+      "mitigation": "两条路径共用版本核验，对照父版分面表与材质摘要。",
+      "invariant": "修改已有判定必须保留父版绑定。旧式追加和重复不改变决定的请求仍然有效。",
+      "counterexample": "已确认草地改成石材后只删观察记录的版本声明，保留整个父版和子版其他输出。",
+      "limit": "只约束已有来源证据的一致性，不认证审批人。",
+      "properties": [
+        "test_local_review.LocalReview.test_offline_rebinding_obeys_the_same_rule_as_generating_a_correction",
+        "test_local_review.LocalReview.test_old_page_cannot_revert_an_existing_correction"
+      ]
+    },
+    {
+      "id": "cad-dispute-indexes",
+      "title": "普通 CAD 版本缺失争议索引却继续核验",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "同时缺失三组争议面，或混合面采样统计与否决来源不一致。",
+      "impact": "检查点可能因为没有争议记录被误放行。",
+      "cause": "把缺少全部索引当成没有 CAD 证据的普通栅格输入。",
+      "mitigation": "CAD 来源必须有完整争议索引，重建否决原因并逐一核对混合面和已采样数量。",
+      "invariant": "只有无 CAD 来源且无任何几何争议记录的栅格输入可省略这三组索引。",
+      "counterexample": "未拆分的混合面已有样本，清空三组索引并仅保留普通传播争议，旧核验从失败变成通过。",
+      "limit": "用封存记录核对内部一致性。确认 CAD 几何本身须重新从可信源生成。",
+      "properties": [
+        "test_cad_evidence.DeclaredEvidence.test_cad_replay_requires_all_dispute_roles_even_in_an_initial_revision"
+      ]
     }
   ]
 }

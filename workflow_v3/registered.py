@@ -366,18 +366,33 @@ def conflict_scope(owners, contested, domain, hops):
     return nearest==1
 
 
-def cad_disputes(audit, owners, n, inside, hops):
+def cad_disputes(audit, owners, marked, inside, hops):
     """Reconstruct the mandatory disputed subset without trusting a display mask."""
     keys=('conflictFaces','splitCandidates','blockedCadFaces')
     if not any(key in audit for key in keys):
+        require(audit.get('settings',{}).get('cad') is None and
+                not any(k in audit for k in ('mixedFaces','sampledMixedFaces','ruleModelConflicts','cadVetoes')),
+                'CAD 争议面索引全部缺失')
         return None
+    n=len(marked)
+    def validate(ids):
+        require(isinstance(ids,list) and all(type(k) is int and 0<k<n for k in ids)
+                and len(ids)==len(set(ids)), '争议面记录不完整或越界')
     conflict=np.zeros(n,bool)
     for key in keys:
         ids=audit.get(key)
-        require(isinstance(ids,list) and all(type(k) is int and 0<k<n for k in ids)
-                and len(ids)==len(set(ids)), '争议面记录不完整或越界')
+        validate(ids)
         conflict[ids]=True
+    vetoes=audit.get('cadVetoes')
+    require(isinstance(vetoes,dict),'缺少 CAD 冲突来源')
+    blocked=np.zeros(n,bool)
+    for ids in vetoes.values():
+        validate(ids)
+        blocked[ids]=True
+    require(audit['blockedCadFaces']==np.flatnonzero(blocked & ~marked).tolist()
+            and not marked[audit['conflictFaces']].any(), 'CAD 否决、样本与冲突面编号不符')
     require(len(audit['splitCandidates'])==audit.get('mixedFaces')
+            and int(marked[audit['splitCandidates']].sum())==audit.get('sampledMixedFaces')
             and len(audit['conflictFaces'])==audit.get('ruleModelConflicts'),'争议面数量不符')
     if conflict.any():
         return conflict_scope(owners,conflict,inside,hops)
@@ -530,7 +545,7 @@ def run(config,out,*,review=None,photoshop=False,exterior=False,local_from=None)
         require(not np.any((material!=0)&~domain),'着色越界')
         from registered_review import write_review, check_routes
         # Ties and underpaint are display repairs, not semantic connectivity evidence.
-        mandatory=cad_disputes(audit,owners,n,inside,hops)
+        mandatory=cad_disputes(audit,owners,marked,inside,hops)
         if mandatory is not None:
             disputed |= mandatory
         del mandatory
@@ -663,7 +678,7 @@ def replay_strokes(root, manifest, audit, owners, values, marked, site, domain, 
         mandatory |= expected!=raw
     require(np.array_equal(material,expected) and holes==audit['underpaint'], '线下传播或封闭补孔与记录不一致')
     del raw, expected, unreached, guards
-    conflicts=cad_disputes(audit,owners,len(values),inside,audit['hops'])
+    conflicts=cad_disputes(audit,owners,marked,inside,audit['hops'])
     if conflicts is not None:
         mandatory |= conflicts
     require(np.array_equal(disputed,mandatory),'争议蒙版与传播、补孔或几何冲突不一致')
@@ -766,7 +781,7 @@ def verify_revision(folder, *, snapshot=None):
     disputed,site,domain,ties=verify_rasters(root,material,owners,legend,audit)
     import local_review
     inside=domain & site if 'firstExteriorFace' in audit else domain
-    local_review.verify(root,manifest,audit,owners,material,marked,values,inside,conflict_scope)
+    local_review.verify(root,manifest,audit,owners,material,marked,values,inside,conflict_scope,samples)
     stroke_mode=replay_strokes(root,manifest,audit,owners,values,marked,site,domain,inside,material,disputed,ties)
     checks=check_routes(audit['checks'],material,legend,disputed=disputed)
     require(checks==audit['checks'] and sum(not r['passed'] for r in checks)==audit['failed'],

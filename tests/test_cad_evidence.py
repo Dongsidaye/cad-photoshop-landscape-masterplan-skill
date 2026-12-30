@@ -40,6 +40,50 @@ def scenario(root, entities, point, *, reverse=False, extra=None):
 
 
 class DeclaredEvidence(TestCase):
+    @given(st.sampled_from(['missing', 'all-empty', 'veto', 'marked-count']), st.booleans())
+    @settings(max_examples=8, deadline=None)
+    def test_cad_replay_requires_all_dispute_roles_even_in_an_initial_revision(self, fault, reverse):
+        def votes(area, owners, n, prepared):
+            flags = np.zeros(n, bool)
+            flags[owners[20, 20]] = True
+            return np.full(n, PENDING, np.uint8), flags, [], {'boundary': [int(owners[75, 75])]}
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            cfg = scenario(root, [('铺装边界', rectangle(10, 10, 40, 40))], [20, 20], reverse=reverse)
+            out = root/'proposal'
+            with patch('registered.geometric_votes', side_effect=votes):
+                run(cfg, root/'initial')
+                obs = read(root/'initial/review-template.json')
+                obs['samples'] = [[20, 20, CODES['hard']]]
+                write(root/'review.json', obs)
+                run(cfg, out, review=root/'review.json')
+            self.assertEqual(verify_revision(out)['failed'], 1)
+            report = read(out/'audit.json')
+            self.assertEqual(report['sampledMixedFaces'], 1)
+            if fault == 'marked-count':
+                report['sampledMixedFaces'] = 0
+            elif fault == 'veto':
+                report['cadVetoes'] = {}
+            else:
+                for key in ('conflictFaces', 'splitCandidates', 'blockedCadFaces'):
+                    report.pop(key)
+                if fault == 'all-empty':
+                    for key in ('mixedFaces', 'ruleModelConflicts', 'sampledMixedFaces', 'cadVetoes'):
+                        report.pop(key)
+                domain = load(out/'display.png') != 0
+                # With no residual vetoes or mixed faces only normal stroke exclusions remain.
+                from studio.ground import paint
+                with np.load(out/'faces.npz') as faces:
+                    _, ties, unreachable = paint(np.load(out/'owners.npy'), faces['values'], domain, report['hops'])
+                disputed = ties | unreachable | ~domain
+                save(out/'disputed.png', disputed.astype(np.uint8)*255)
+                report.update(disputedPixels=int((domain & disputed).sum()), failed=0)
+                report['checks'][0]['passed'] = True
+            write(out/'audit.json', report)
+            write(out/'seal.json', {p.name:hash_file(p) for p in out.iterdir() if p.name != 'seal.json'})
+            with self.assertRaises(ValueError):
+                verify_revision(out)
+
     @given(st.integers(0, 7), st.booleans(), st.booleans())
     @settings(max_examples=8, deadline=None)
     def test_mixed_face_dispute_cannot_disappear_from_a_local_child(self, dx, reverse, remove_record):

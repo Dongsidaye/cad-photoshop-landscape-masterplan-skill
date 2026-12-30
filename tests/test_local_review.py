@@ -233,6 +233,37 @@ class LocalReview(TestCase):
             self.assertFalse((root/'revert').exists())
             self.assertFalse(verify_revision(root/'change')['releaseReady'])
 
+    @given(st.sampled_from(['omit', 'material', 'faces', 'empty']), st.integers(3, 9))
+    @settings(max_examples=8, deadline=None)
+    def test_offline_rebinding_obeys_the_same_rule_as_generating_a_correction(self, fault, width):
+        with TemporaryDirectory() as t:
+            root = Path(t)
+            cfg, base, review = setup(root, width)
+            review['reviewBase'] = dict(faces=hash_file(base/'faces.npz'),
+                                        material=read(base/'audit.json')['materialDigest'])
+            review['samples'][0][-1] = 2
+            write(root/'update.json', review)
+            child = root/'child'
+            run(cfg, child, review=root/'update.json', local_from=base)
+            verify_revision(child)
+            # The same instruction can be repeated when it is now a no-op.
+            run(cfg, root/'again', review=root/'update.json', local_from=child)
+            verify_revision(root/'again')
+            if fault == 'omit':
+                review.pop('reviewBase')
+            elif fault == 'empty':
+                review['reviewBase'] = None
+            else:
+                review['reviewBase'][fault] = '0'*64
+            write(child/'observations.json', review)
+            sealed = read(child/'seal.json')
+            sealed['observations.json'] = hash_file(child/'observations.json')
+            write(child/'seal.json', sealed)
+            with self.assertRaises(ValueError):
+                run(cfg, root/'invalid', review=child/'observations.json', local_from=base)
+            with self.assertRaises(ValueError):
+                verify_revision(child)
+
     @given(st.sampled_from(['count', 'omit', 'foreign', 'reset', 'unmarked', 'false-seal', 'wrong-legend']))
     @settings(deadline=None)
     def test_local_receipt_rebuilds_the_difference_from_frozen_evidence(self, fault):

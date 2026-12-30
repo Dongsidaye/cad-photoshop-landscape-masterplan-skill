@@ -23,8 +23,13 @@ ROLES={
 STRUCTURE=('site','kerb','building','wall','lawn','shrub','water','joint')
 ANNOTATIONS=r'^(?:主?庭院|下沉庭院|采光井|采光天窗|外廊|休息平台|地库出入口|羽毛球场地?|羽毛球|DOUBLE|泳池|水池|水景|塑胶场地|跑道|草坪|客厅|会客厅|中厨|卧室|餐厅|商业|大堂吧|玄关|门厅|公卫|卫生间|多功能间)$'
 
+def ignore_layer(name):
+    """Ignore hollow drafting outlines in every input path, including mapped XREFs."""
+    return bool(re.search(r'中空(?:轮廓|边界|投影)?线|(?:^|[-_| ])中空$',name))
+
 def role(name,overrides=None):
     s=name.rsplit('|',1)[-1]
+    if ignore_layer(name):return None
     if re.search(r'原始消防|原有消防|历史消防|旧消防|作废|参考底图|排版大样',name):return None
     if '|' in name and not (overrides and name in overrides):return None
     if overrides and name in overrides and overrides[name] is None:return None

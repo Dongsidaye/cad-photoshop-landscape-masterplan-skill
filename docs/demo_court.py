@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "workflow_v3"))
 from checks import check_map
 from continuity import build_cad
 from studio.audit import verify
-from studio.common import load, read, write
+from studio.common import CODES, load, read, write
 from studio.project import revise
 
 
@@ -152,10 +152,9 @@ def review_demo(v, shapes):
     return revise(v.parent, dict(request, decisions=changes), study=True)
 
 
-def route_report(v):
+def probe_rules():
     # The west arc must be passable without a detour into the central plaza.
-    m = load(v / "materials.png")
-    rules = dict(width=3600, height=1700, checks=[
+    return dict(width=3600, height=1700, checks=[
         dict(name="水池", points=[[1430, 550]], materials=["water"]),
         dict(name="北侧绿篱", points=[[350, 725]], materials=["shrub"]),
         dict(name="外廊下的草坪", points=[[330, 568]], materials=["lawn"])],
@@ -166,16 +165,66 @@ def route_report(v):
                  points=[[605, 575], [605, 850]]),
             dict(name="东西主路", clip=[90, 780, 3510, 920],
                  points=[[125, 850], [1800, 850], [3475, 850]])])
-    return check_map(m, rules)
+
+
+def route_report(v):
+    return check_map(load(v / "materials.png"), probe_rules())
+
+
+def registered_case(width):
+    rules = probe_rules()
+    checks = []
+    def scale(pt):
+        return [round(v * width / rules['width']) for v in pt]
+    for item in rules['checks'] + rules['routes']:
+        check = dict(name=item['name'], points=[scale(p) for p in item['points']],
+                     codes=[CODES[key] for key in item.get('materials', ['hard'])])
+        if 'clip' in item:
+            check['clip'] = scale(item['clip'])
+        checks.append(check)
+    return dict(schema=1, drawing='court.dxf', title='四庭院复核', width=width, checks=checks)
+
+
+def check_scales(out, design):
+    """Run CAD inference before looking up material truth from the original design."""
+    from registered import run
+    from studio.surfaces import assess_area
+    results = []
+    for width in (1200, 1800, 2400, 3000, 3600):
+        case = out / f'case-{width}.json'
+        write(case, registered_case(width))
+        folder = out / f'check-{width}'
+        audit = run(case, folder)
+        actual = load(folder / 'materials.png')
+        truth = np.zeros_like(actual)
+        step = 1440 / width
+        for layer, key in [('草坪边界', 'lawn'), ('铺装边界', 'hard'), ('水池边界', 'water'),
+                           ('灌木边界', 'shrub'), ('建筑轮廓线', 'building')]:
+            shape = union_all([g for name, g in design if name == layer])
+            sg.prepare(shape)
+            truth[sg.contains_xy(shape, np.arange(width)[None, :] * step,
+                                 np.arange(len(actual))[:, None] * step)] = CODES[key]
+        scores = assess_area(truth, actual, np.ones_like(actual, dtype=bool))
+        results.append(dict(width=width, checks=audit['checks'], failed=audit['failed'],
+                            samples=audit['evidenceFaces'], **scores))
+        print(width, 'matchOnUnion', scores['matchOnUnion'], 'failed', audit['failed'])
+    write(out / 'scales.json', results)
+    if any(r['failed'] or r['samples'] or r['matchOnUnion'] < .98 for r in results):
+        raise SystemExit('Synthetic courtyard changed. Inspect scales.json and material boundaries.')
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New directory for DXF and project")
-    out = parser.parse_args().output.resolve()
+    parser.add_argument('--check-scales', action='store_true', help='Test this synthetic design at five widths')
+    args = parser.parse_args()
+    out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     design = courtyard()
     save_dxf(out / "court.dxf", design)
+    write(out / 'case.json', registered_case(2400))
+    if args.check_scales:
+        check_scales(out, design)
     v = build_cad(out / "court.dxf", out / "project", "0000-tukuang", None)
     first = route_report(v)
     v = review_demo(v, design)

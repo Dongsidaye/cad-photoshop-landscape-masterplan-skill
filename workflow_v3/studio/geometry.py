@@ -22,40 +22,162 @@ def polygons(es,step,log=None):
         log["danglingEnds"]=[[list(g.coords[0]),list(g.coords[-1])] for g in groups[2].geoms]
     return sorted((p for p in groups[0].geoms if p.area>.001),key=lambda g:(-g.area,g.bounds))
 
+def _site_polygons(entities, step):
+    explicit = []
+    loose = []
+    for entity in entities:
+        points = entity['points']
+        if len(points) < 2:
+            continue
+        if entity.get('closed') or points[0] == points[-1]:
+            if len(points) < 3:
+                raise ValueError('地块闭合轮廓点数不足，请确认红线')
+            polygon = sg.Polygon(points, entity.get('holes', []))
+            if polygon.is_valid:
+                explicit.append(polygon)
+                continue
+            fixed = sg.make_valid(polygon)
+            parts = [p for p in sg.get_parts(fixed) if p.geom_type == 'Polygon']
+            if not parts or abs(fixed.area - polygon.area) > max(1, polygon.area * .00005):
+                raise ValueError('地块环自交，请确认红线')
+            explicit.extend(parts)
+        else:
+            line = sg.LineString(points)
+            if not line.is_valid or not line.is_simple:
+                raise ValueError('地块线段无效或自相交，请确认红线')
+            loose.append(line)
+
+    if not loose:
+        return explicit
+    index = sg.STRtree(loose)
+    if any(index.query(line, predicate='crosses').size for line in loose):
+        raise ValueError('地块线段相交且未在端点连接，请确认红线')
+    # Mixed inputs need their original vertices to identify duplicate contours.
+    # Keep the legacy CAD grid tolerance for drawings made entirely of lines.
+    noded = sg.union_all(loose, grid_size=None if explicit else step)
+    faces = sg.get_parts(sg.polygonize(sg.get_parts(noded)))
+    # Each bounded face supplies one contour. Its interior rings also occur
+    # as the exterior of their own face, so counting both would lose parity.
+    outlines = [sg.Polygon(face.exterior) for face in faces]
+    return explicit + [p for p in outlines if p.area > .001]
+
+
+def _rounded_shared_edge(first, second):
+    """Accept only a shared seam lost to four-place CAD projection.
+
+    The grid is a diagnostic, never used to redraw a contour. A small area
+    alone cannot distinguish a long seam from a real incursion.
+    """
+    step = .0001
+    for polygon in (first, second):
+        vertices = sg.get_coordinates(polygon)
+        if not np.array_equal(vertices, np.round(vertices, 4)):
+            return False
+    overlap = first.intersection(second)
+    parts = sg.get_parts(overlap)
+    shared = sg.union_all([p for p in parts if p.geom_type == 'LineString'])
+    if not shared.length or any(p.area and not p.intersects(shared) for p in parts):
+        return False
+    seam = sg.intersection(first, second, grid_size=step)
+    if seam.area or not seam.length:
+        return False
+    return seam.buffer(step).covers(overlap)
+
+
+def _site_mask(accepted, parents, h, w):
+    """Subtract each completed child only from its parent, then union roots."""
+    mask = np.zeros((h, w), np.uint8)
+    pending = {}
+
+    def tile(index):
+        if index not in pending:
+            vertices = pts(accepted[index][0].exterior.coords)
+            x, y = np.maximum(vertices.min(axis=0), 0)
+            r, b = np.minimum(vertices.max(axis=0) + 1, (w, h))
+            local = np.zeros((max(0, b-y), max(0, r-x)), np.uint8)
+            if local.size:
+                cv2.fillPoly(local, [vertices - (x, y)], 255)
+            pending[index] = (x, y, local)
+        return pending[index]
+
+    # Parents are always larger, so reversed order finishes every child
+    # before it is used. No recursion limit for deeply nested contours.
+    for index in reversed(range(len(accepted))):
+        parent = parents[index]
+        if parent is None and index not in pending:
+            cv2.fillPoly(mask, [pts(accepted[index][0].exterior.coords)], 255)
+            continue
+        x, y, part = tile(index)
+        del pending[index]
+        if not part.size:
+            continue
+        rows, cols = part.shape
+        if parent is None:
+            mask[y:y+rows, x:x+cols] |= part
+        else:
+            left, top, target = tile(parent)
+            target[y-top:y-top+rows, x-left:x-left+cols] &= ~part
+    return mask
+
+
 def target(data):
-    h,w=data["height"],data["width"]
-    es=data["roles"].get("site",[])
-    rings=[]
-    for e in es:
-        if (e.get("closed") or e['points'][0]==e['points'][-1]) and len(e['points'])>=3:
-            p=sg.Polygon(e['points'],e.get("holes",[]))
-            if not p.is_valid:
-                fixed=sg.make_valid(p)
-                if abs(fixed.area-p.area)>max(1,p.area*.00005):
-                    raise ValueError('地块环自交，请确认红线')
-                for q in sg.get_parts(fixed):
-                    if q.geom_type=='Polygon':rings.append(q)
-            else:rings.append(p)
-    if not rings:
-        rings=polygons(es,.001*w/3600)
-    if not rings:raise ValueError("找不到独立闭合的地块环。请在图层映射中指定 site，图框不能代替地块。")
-    areas=sorted(rings,key=lambda p:-p.area)
-    accepted=[]
-    for p in areas:
-        if any(p.equals(g) for g in accepted):continue
-        accepted.append(p)
-    mask=np.zeros((h,w),np.uint8)
-    report=[]
-    for i,p in enumerate(accepted):
-        depth=sum(q.covers(p) for q in accepted[:i])
-        if any(q.overlaps(p) and q.intersection(p).area>max(2,p.area*.0002)for q in accepted[:i]):
-            raise ValueError("多个地块边界存在重叠，须指定不冲突的范围")
-        if p.difference(sg.box(-1,-1,w,h)).area>1:raise ValueError("地块超出当前图框")
-        cv2.fillPoly(mask,[pts(p.exterior.coords)],255 if depth%2==0 else 0)
-        for hole in p.interiors:cv2.fillPoly(mask,[pts(hole.coords)],0)
-        report.append(dict(area=round(p.area,3),depth=depth,holes=len(p.interiors),bounds=p.bounds))
-    if not mask.any():raise ValueError("目标区域为空")
-    return mask,report
+    h, w = data['height'], data['width']
+    sources = _site_polygons(data['roles'].get('site', []), .001 * w / 3600)
+    if not sources:
+        raise ValueError('找不到独立闭合的地块环。请在图层映射中指定 site，图框不能代替地块。')
+
+    contours = [(sg.Polygon(source.exterior), source) for source in sources]
+    contours.extend((sg.Polygon(hole), None) for source in sources for hole in source.interiors)
+    # Parents precede children. Prefer explicit holes and sources carrying
+    # interior rings when matching redundant drawings of the same contour.
+    contours.sort(key=lambda item: (-item[0].area, item[0].bounds,
+                                    item[1] is not None, item[1].area if item[1] is not None else 0,
+                                    len(item[0].exterior.coords), item[0].normalize().wkb))
+    accepted = []
+    parents = []
+    reports = []
+    frame = sg.box(-1, -1, w, h)
+    for contour, source in contours:
+        duplicate = next((item for item in accepted
+                          if item[0].bounds == contour.bounds and item[0].equals(contour)), None)
+        if duplicate is not None:
+            previous = duplicate[1]
+            if (previous is not None and source is not None and len(previous.interiors)
+                    and len(source.interiors) and not previous.equals(source)):
+                raise ValueError('同一地块外环包含冲突的孔洞范围')
+            continue
+        depth = 0
+        ancestor = None
+        rounded = False
+        for index, (parent, _) in enumerate(accepted):
+            if parent.covers(contour):
+                if parent.boundary.intersection(contour.boundary).length > 0:
+                    raise ValueError('内外地块轮廓共边，无法确认孔洞范围')
+                if parents[index] != ancestor:
+                    raise ValueError('地块轮廓有多个互相冲突的父级')
+                ancestor = index
+                depth += 1
+            elif parent.overlaps(contour):
+                if (source is not None and not depth and parents[index] is None
+                        and _rounded_shared_edge(parent, contour)):
+                    rounded = True
+                    continue
+                raise ValueError('多个地块边界存在重叠，须指定不冲突的范围')
+        if rounded and depth:
+            raise ValueError('孔洞或内岛存在重叠，请确认地块边界')
+        if contour.difference(frame).area > 1:
+            raise ValueError('地块超出当前图框')
+        accepted.append((contour, source))
+        parents.append(ancestor)
+        if source is not None:
+            reports.append((source, depth))
+    mask = _site_mask(accepted, parents, h, w)
+    if not mask.any():
+        raise ValueError('目标区域为空')
+
+    reports.sort(key=lambda item: (-item[0].area, item[0].bounds))
+    return mask, [dict(area=round(p.area, 3), depth=depth, holes=len(p.interiors), bounds=p.bounds)
+                  for p, depth in reports]
 
 def polygon_patch(p,w,h):
     x,y,r,b=p.bounds

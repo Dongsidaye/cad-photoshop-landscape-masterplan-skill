@@ -20,7 +20,7 @@ function exportPutian(job) {
     }
     function inspect(){
         active();
-        var n=0,styled=[],white=null,gate=null;
+        var n=0,styled=[],white=null,gate=null,veil=null;
         function visit(g){
             var ls=g.layers;
             for(var i=0;i<ls.length;i++){
@@ -28,6 +28,7 @@ function exportPutian(job) {
                 must(r&&r[0]===name&&r[1]==(l.typename==="LayerSet")&&l.visible===r[2],"图层顺序或可见性 "+n+" "+name);
                 if(r[5]==='white')white=l;
                 if(r[5]==='gate_cast')gate=l;
+                if(job.veilRole&&r[5]===job.veilRole)veil=l;
                 if(r[1]){visit(l);continue}
                 must(l.kind===LayerKind.SOLIDFILL,"填充类型 "+name);
                 var ref=new ActionReference();
@@ -40,7 +41,7 @@ function exportPutian(job) {
             }
         }
         visit(owned);must(n===job.rows.length,"图层数量 "+n);
-        return {styled:styled,white:white,gate:gate}
+        return {styled:styled,white:white,gate:gate,veil:veil}
     }
     function png(path){
         active();state="PNG "+path;
@@ -57,7 +58,8 @@ function exportPutian(job) {
     }
     try {
         openNew(job.input);state="检查暂存稿";var staged=inspect();
-        if(job.whitePsd)must(staged.white&&!staged.white.visible&&staged.gate,"门头白底图层配置");
+        if(job.whitePsd)must(staged.white&&!staged.white.visible,"建筑白底对照图层配置");
+        if(job.gate)must(staged.gate&&staged.gate.visible,"门头投影图层配置");
         savePsd(job.psd);
         closeOwned();openNew(job.psd);
         state="回读 PSD";var proof=inspect();
@@ -69,7 +71,7 @@ function exportPutian(job) {
                 t.transparency=false;t.byteOrder=ByteOrder.IBM;t.imageCompression=TIFFEncoding.TIFFLZW;
                 owned.saveAs(file(job.tif),t,true,Extension.LOWERCASE);
             }
-            if(proof.white){
+            if(job.white){
                 active();proof.white.visible=true;png(job.white);
                 if(job.whitePsd){
                     savePsd(job.whitePsd);
@@ -77,17 +79,30 @@ function exportPutian(job) {
                     state="回读主 PSD";proof=inspect();
                 }else proof.white.visible=false;
             }
-            if(proof.gate){
+            if(job.gate){
                 active();proof.gate.visible=false;png(job.gate);proof.gate.visible=true;
             }
-            state="仅在临时打开的文档中移除效果";
-            for(i=0;i<proof.styled.length;i++){
-                active();owned.activeLayer=proof.styled[i];
-                executeAction(charIDToTypeID("dlfx"),undefined,DialogModes.NO);
-                var q=new ActionReference();q.putIdentifier(S("layer"),proof.styled[i].id);
-                must(!executeActionGet(q).hasKey(S("layerEffects")),"效果尚未关闭");
+            if(job.unveiled){
+                active();must(proof.veil&&proof.veil.visible,"缺少指定淡显图层");
+                proof.veil.visible=false;png(job.unveiled);proof.veil.visible=true;
             }
-            png(job.off);
+            if(job.off){
+                state="仅在临时打开的文档中移除效果";
+                for(i=0;i<proof.styled.length;i++){
+                    active();owned.activeLayer=proof.styled[i];
+                    executeAction(charIDToTypeID("dlfx"),undefined,DialogModes.NO);
+                    var q=new ActionReference();q.putIdentifier(S("layer"),proof.styled[i].id);
+                    must(!executeActionGet(q).hasKey(S("layerEffects")),"效果尚未关闭");
+                }
+                png(job.off);
+            }
+            if(job.overview){
+                must(!job.off,"不能将关闭效果的状态作为预览");
+                active();state="制作分层稿的阅览图";
+                owned.flatten();
+                if(job.w>3600)owned.resizeImage(UnitValue(3600,"px"),null,null,ResampleMethod.BICUBICSHARPER);
+                png(job.overview);
+            }
         }
         closeOwned();
         if(job.tif){openNew(job.tif);must(owned.layers.length===1,"TIFF 未合并");closeOwned()}

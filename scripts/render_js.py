@@ -71,25 +71,25 @@ def main(argv=None, *, load=read_json) -> None:
         classification = load(args.classification)
         class_data = classification["classes"][args.class_name]
         mapping = {
-            "building": {"group": "建筑", "layer": "建筑填色", "texture": None, "opacity": 0},
-            "hard": {"group": "硬质", "layer": "硬质填色", "texture": None, "opacity": 0},
-            "hard_light": {"group": "硬质/浅灰铺装", "layer": "浅灰铺装填色", "texture": None, "opacity": 0},
-            "hard_medium": {"group": "硬质/中灰铺装", "layer": "中灰铺装填色", "texture": None, "opacity": 0},
-            "hard_dark": {"group": "硬质/深灰铺装", "layer": "深灰铺装填色", "texture": None, "opacity": 0},
-            "runway": {"group": "塑胶", "layer": "跑道塑胶填色", "texture": None, "opacity": 0},
-            "green": {"group": "绿化", "layer": "绿化基础填色", "texture": "CAD-等高线草灌纹理", "opacity": 38},
-            "lawn": {"group": "绿化", "layer": "草坪填色", "texture": None, "opacity": 0},
-            "shrub": {"group": "绿化", "layer": "灌木填色", "texture": None, "opacity": 0},
-            "water": {"group": "水体", "layer": "水体填色", "texture": None, "opacity": 0},
+            "building": ("建筑", "建筑填色"),
+            "hard": ("硬质", "硬质填色"),
+            "hard_light": ("硬质/浅灰铺装", "浅灰铺装填色"),
+            "hard_medium": ("硬质/中灰铺装", "中灰铺装填色"),
+            "hard_dark": ("硬质/深灰铺装", "深灰铺装填色"),
+            "runway": ("塑胶", "跑道塑胶填色"),
+            "green": ("绿化", "绿化基础填色"),
+            "lawn": ("绿化", "草坪填色"),
+            "shrub": ("绿化", "灌木填色"),
+            "water": ("水体", "水体填色"),
         }
-        item = mapping[args.class_name]
+        group, layer = mapping[args.class_name]
         spec = dict(class_data)
         spec.update({
             "className": args.class_name,
-            "group": item["group"],
-            "layerName": item["layer"],
-            "textureLayer": item["texture"],
-            "textureOpacity": item["opacity"],
+            "group": group,
+            "layerName": layer,
+            "textureLayer": None,
+            "textureOpacity": 0,
             "fillUnderlayExpandPx": job_data.get("fill_underlay_expand_px", 1),
             "keepEmptyLayer": args.class_name == "shrub",
             "color": job_data["colors"][args.class_name],

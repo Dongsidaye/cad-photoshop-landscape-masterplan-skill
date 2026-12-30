@@ -4,6 +4,7 @@ from verify import evaluate
 from studio.project import version
 from continuity import prepare, build_cad
 from swatches import swatches
+from architecture_style import MODES, WHITE, has_white_alternate
 import viewer
 import re, argparse, datetime, shutil, os
 from tempfile import TemporaryDirectory
@@ -80,7 +81,7 @@ def make_view(out,lib):
         r={k:m[k] for k in ('name','width','height','kind','layers','swatches') if k in m}
         r.update({k:stats[k] for k in ('changed','visibleStyled','visibleEffects','pendingObjects') if k in stats})
         r.update(on=str(dest/(m['name']+'.png')),off=str(dest/'关闭效果.png'))
-        if m.get('gates'):r['white']=str(dest/'建筑门头白底.png')
+        if has_white_alternate(m):r['white']=str(dest/'建筑门头白底.png')
         results.append(r)
     catalog=dict(lib.catalog)
     preview=BASE/'母版合成核对.png'
@@ -95,6 +96,7 @@ def main():
     ap.add_argument('--frame',default='0000-tukuang',help='直接读取 CAD 时指定图框层')
     ap.add_argument('--settings',type=Path,help='直接读取 CAD 时的对象工坊设置 JSON')
     ap.add_argument('--templates',action='store_true',help='同时生成全效果模板、原位模板和样式色板')
+    ap.add_argument('--architecture',choices=MODES,default=WHITE,help='建筑外观。white 为白底，legacy 为历史灰底和线色')
     args=ap.parse_args()
     if not (args.source or args.templates):
         args.source=choose()
@@ -128,7 +130,7 @@ def main():
             work=Path(tmp)/str(len(jobs));work.mkdir()
             if folder is not None:
                 folder=prepare(folder,work/'对象工坊')
-                art=project(lib,folder,title)
+                art=project(lib,folder,title,architecture_mode=args.architecture)
             art.save(work)
             host(work)
             jobs.append((work,folder))

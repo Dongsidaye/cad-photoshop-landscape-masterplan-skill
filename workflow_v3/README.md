@@ -16,6 +16,106 @@ python -X utf8 -m unittest -v test_v3
 
 测试覆盖相邻材质的共同边长、人工改判、真实采光构件、墙体保护、限定范围内的道路连通性，以及明确命名的中空线层。若从 DWG 直接开始，需安装 AutoCAD Core Console，或预先导出 DXF。
 
+## 逐面复核与分层输出
+
+这一节的命令从 `workflow_v3` 目录执行，适用于新图和有同图框单色线稿的项目。项目文件放在技能目录以外。以下示例沿用首页生成的虚构庭院，配置也可以自行建立。
+
+~~~powershell
+$case = '..\outputs\court'
+python -X utf8 -B registered.py "$case\case.json" --out "$case\draft"
+Start-Process "$case\draft\review.html"
+python -X utf8 -B registered.py --verify "$case\draft"
+~~~
+
+点图选面，用橙色局部图检查分界。局部图的每一格都取自原始分面，编号定位也可以访问缩略图看不清的面。先检查建筑、灌木、水景和硬地是否各有代表，再判断含义不明的小面。若内部跨越两种用途，先修正原始边界重建分面。下载样本至输出目录外的 `review.json`，保留原版目录用于核验。
+
+~~~powershell
+python -X utf8 -B registered.py "$case\case.json" --review "$case\review.json" --out "$case\second"
+python -X utf8 -B registered.py --verify "$case\second"
+~~~
+
+使用下面两种配置之一。文件名均相对配置所在目录，文件必须在该目录树内。JSON 可用 UTF-8 或 UTF-8 BOM。输出必须是新目录。
+
+**矢量图。** 单独确认图框和地块边界，在 `mapping` 中使用原始图层全名。DXF 可直接读，DWG 走本机 Core Console，`drawing` 也可指向 [提取器](cad/extract.py) 的 JSON。设定的 `width` 与现有提取结果必须相同。
+
+~~~json
+{
+  "schema": 1, "title": "庭院复核", "drawing": "court.dxf",
+  "width": 2400, "frame": "0000-tukuang",
+  "mapping": {"0-红线": "site", "灌木边界": "shrub", "路缘线": "kerb"}
+}
+~~~
+
+`modelUnits` 记录 DXF 头的单位声明及每模型单位对应像素数。旧版、无单位、缺失或未知声明不能用来计算工程量。即使状态为 `declared`，仍需核对已知长度。提取器的默认 DPI 沿用历史图宽换算，`dpi` 是输出分辨率，`unit` 是特征计算尺度。它们不能替代真实测量或证明画幅满足 A1。
+
+**单色图层。** 必须先从同一图框注册的 CAD 或制图线稿分离角色。用控制点检查原点、方向、比例和像素误差。所有输入为相同尺寸的单通道 8 位灰度 PNG 或 uint8 NPY，墨线非零。以下文件名与点位只示范格式。
+
+~~~json
+{
+  "schema": 1, "dpi": 600, "siteMask": "site.png",
+  "bands": {"structural_detail": "outline.png", "water": "pool.png", "joint": "joints.png"},
+  "cuts": ["structural_detail", "water"], "evidence": ["water", "joint"],
+  "legend": {"0": "纸白", "1": "种植", "2": "铺装", "3": "水景"},
+  "requiredCodes": [1,2,3],
+  "reviewCues": {"水池细部": "water-grid.png"}, "inks": {"floor": "floor.png"},
+  "threshold": 1, "radius": 0, "hops": 3, "closeArea": 0,
+  "checks": [
+    {"name":"核对水池","points":[[64,32]],"codes":[3]},
+    {"name":"入口至步道","clip":[0,0,200,150],"points":[[10,10],[90,10]],"codes":[2]}
+  ]
+}
+~~~
+
+| 数据 | 作用与边界 |
+| --- | --- |
+| `siteMask`、`extension`、`protected` | 地块和保护范围使用二值 0/255。允许着色范围等于地块加已确认的延伸区，再扣保护范围。外延有独立选面与连续延伸两种输入，下文给出选择方法。 |
+| `bands`、`cuts` | 只有选用的[结构角色](studio/surfaces.py)可以切面。默认取存在的结构角色。阈值、膨胀半径要结合图宽，默认半径 0。核实过的手补线可另设 `reviewed_boundary`。 |
+| `evidence` | 仅允许[角色描述符](studio/descriptors.py)定义的上下文和细节层。几何特征、角色墨量、邻接与分面有关。坐标用于定位，参考彩图和材质真值不得作为输入。 |
+| `inks`、`reviewCues` | 前者用于最终线稿，后者只调整复核顺序。提示不能直接给面上色。建筑内部线、铺装纹理和中空示意不应混进结构底稿。 |
+| `legend`、`requiredCodes` | 0 表示纸白，1–254 是定义明确的材质，255 保留为未决。自定义图例默认必采全部非白类。自定义编号与内置语义分开，几何冲突继续保留。 |
+| `hops`、`closeArea` | 前者限制线下四邻传播距离，显式范围 0–256，自动值按 `10 × unit` 舍入后限制在 1–256。后者限制单个封闭小孔的修补面积，默认不补孔。异材平票、争议、超距和修补区域不参加通路证明。 |
+| `checks` | 左上角为原点，整数点位按 x、y 排列。校核框取左上含、右下不含。单点核色，多点须在允许材质并集内四邻连通，不能经过纸白。 |
+
+**重新计算。** 初次以 `review-template.json` 为空样本模板。离线页下载 `{ "source": "来源指纹", "owners": "分面指纹", "samples": [[x,y,材质编号]] }`。同面冲突、线上的点、过期图例和过期分面会拒绝导入。请保留原点记录，不要手改指纹来复用旧图。只观察到一个类别、缺少必采类别或模型平票时不采用对应模型外推。默认图例中的可靠 CAD 证据独立保留。水岸与通路共边、孤立路缘以及用途交叉的明确拒判不可被其他面的样本覆盖。
+
+**输出。** `materials.png` 为编号图，`owners.npy` 为独立分面，`faces.npz` 记录面积、内部点、样本、建议、票差与复核顺序。用 `audit.json`、`disputed.png`、`unresolved.png` 查看误填风险。票差不能当作经过校准的正确率。建议图展示分类色，未配置真实图样时不代表最终材质。离线复核需保留 `review.html`、`preview.png`、`boundaries.png` 和出图时的 `appearance.png`。原始图层与样本属于项目资料。
+
+**原生出图。** 按下节配置样式库，给重算命令追加 `--photoshop`，指定新目录。指定点位或通路未通过会阻止导出。内置图例使用莆田分组、色标与效果。自定义图例需提供 `layout` 指向版式 JSON 数组，按图层面板从上到下排列，详见 [版式校验](surface_output.py)。每个材质编号只出现一次并指定原生效果。可用 `styleAssets` 指向经核对的[项目样式清单](project_styles.py)，混用不同全局光或 ICC 的原生效果会被拦截。需要淡显对照时设置 `veilRole` 为已注册的 `ink:名称`。分层 PSD、PNG、预览和读回凭据保存在 `photoshop` 子目录。
+
+逐面出图时，程序把文档的 RGB ICC 写入缺少标签的新 PNG，保留原始像素和已有元数据。若已有色彩声明与输入冲突，流程停止。主 PNG 与 PSD 合成图逐像素核对。宽度超过 3,600 px 的缩图只检比例和大色块。关闭淡显时，所有变化必须落在指定的淡显蒙版内。历史无标签稿保留原记录，不能按当前标准宣称其色彩配置已通过。
+
+`--verify` 会核对封存文件、样本、分面、域外纸白、未决和平票蒙版、限定通路以及宿主成品集合。离线核验使用已有 Photoshop 回执，不启动宿主、不验证签名，也不替代设计审签。逐面复核始终输出 `releaseReady=false`。任何真实新图都需单独评估配准、覆盖、错填、漏填和未采样面。
+
+## 地块与场外接驳
+
+从矢量图开始时，`site` 可包含多个闭合多段线及独立线段围合的地块、孔洞和内岛。相同边界只计一次，嵌套按深度奇偶交替填充。纯线段沿用节点容差，混合输入的松散线段需自行闭合。独立地块可共边，冲突的重叠圈或孔洞会阻止生成。若旧图曾漏算地块或孔洞，应从源图重建并复核样本。
+
+各地块先扣除本地孔洞，再合并为总范围。共同斜边在 CAD 导出时可能多出一个四位小数的舍入分点。仅允许原始共边上无法在该精度分辨的局部残差，继续按原始顶点绘制。真实交叠、无关的远处共边、冲突的孔洞仍会拦截。详见 [地块反例](../tests/INVARIANTS.md)。
+
+**道路跨越地界时**，先复核范围，再确认材质。现场道路和墙体保留各自的结构线。图框仅用于封住图幅开口。候选图会去掉仍然接触图像边缘的每个外部区域，避免把纸白并入道路。保持底图、原点、单位与线宽一致。
+
+1. 在原配置增加 `"extension": {"frameInk":"frame.png"}`。图框线为配准单通道图，非零为界。已有完整封口的地块可以省略 `frameInk`。不要混入铺装纹理、坐标标注或整幅实色遮罩。
+2. 运行以下命令，在接驳页点选允许显示的面。用缩放和分面线排除误连的留白。把下载的 `extension.json` 放到配置目录中。未选择的外部面保持空白。
+
+~~~powershell
+python -X utf8 -B registered.py "$case\case.json" --exterior --out "$case\outside"
+Start-Process "$case\outside\review.html"
+~~~
+
+3. 把配置改为 `"extension": {"frameInk":"frame.png","selection":"extension.json"}`，运行下一组的第一条命令。外部面与内部面编号独立。只选范围的外部面仍未决，须在新材质页另选用途并下载 `review.json`，再运行后两条命令。
+
+~~~powershell
+python -X utf8 -B registered.py "$case\case.json" --out "$case\proposal"
+python -X utf8 -B registered.py "$case\case.json" --review "$case\review.json" --out "$case\checked"
+python -X utf8 -B registered.py --verify "$case\checked"
+~~~
+
+4. 复核 `siteFaces`、`siteEvidence`、`exteriorFaces`、`exteriorEvidence`。兼容字段 `interiorFaces` 与 `evidenceFaces` 含内外两类。核验会从 `exterior-ids.png` 重新绑定 `exterior.json`，逐像素检查显示范围。外部样本不会进入地块内模型，也不能抵消地块内缺失的类别。范围候选页没有材质成品，`--verify` 用于后续材质目录。
+
+若红线笔宽在道路接头形成留白，先核实独立 `site` 角色只含地界示意。确认后可在 `extension` 对象中增加 `"ignoreSiteStroke":true`，从第二步重选。仅在生成外围候选时忽略该笔画，原地块范围、实体墙、路缘和保护区仍生效。不得用此选项代替修正误合并的 CAD 图层。
+
+**同一材质需要跨界连续延伸时**，旧输入 `"extension":"continuous.png"` 仍接受 0/255 二值蒙版。它允许在整个显示域里共同分面、训练和补色。只在设计师已确认跨界同用途时使用。独立的接驳道路使用上面的对象方式。
+
 ## 先看材质
 
 下面的命令只运行分区与检查。将自己的图纸放在本地 `local` 目录，按需修改文件名和图框名。选用全新的输出目录。

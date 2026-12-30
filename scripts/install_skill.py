@@ -15,10 +15,10 @@ TARGETS = {
 }
 
 
-def plain_path(base, relative):
+def plain_path(base, relative, *, directory=False):
     # A directory junction on Windows can redirect a copy outside the project.
     path = base
-    for part in relative.parts:
+    for index, part in enumerate(relative.parts):
         path = path / part
         try:
             info = path.lstat()
@@ -27,6 +27,8 @@ def plain_path(base, relative):
         if (stat.S_ISLNK(info.st_mode) or
                 getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
             raise ValueError(f"Refusing a linked path: {path}")
+        if (directory or index < len(relative.parts) - 1) and not stat.S_ISDIR(info.st_mode):
+            raise NotADirectoryError(path)
     return path
 
 
@@ -55,7 +57,7 @@ def install(workspace, agent, check_only=False):
     locations = dict.fromkeys(TARGETS.values()) if agent == "all" else [TARGETS[agent]]
     pending = []
     for relative in locations:
-        target = plain_path(base, Path(relative) / NAME)
+        target = plain_path(base, Path(relative) / NAME, directory=True)
         if target.exists():
             for f in files:
                 current = plain_path(target, f)

@@ -1,0 +1,694 @@
+"""Create an inspectable set of CAD faces, material proposals and optional layered PSD.
+
+Inputs are a DWG/DXF, an extraction, or registered monochrome roles. A review
+belongs to one geometry and one legend. Appearance and project style assets
+are deliberately evaluated after classification.
+"""
+import argparse
+import json
+import math
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import cv2
+import numpy as np
+
+from studio import ground
+from studio.common import CODES, MATERIALS, draw, hash_file, image_codes, read, save, write
+from studio.descriptors import CONTEXT, DETAILS, describe
+from studio.geometry import target
+from studio.project import publish, registration
+from studio.source import separate
+from studio.surfaces import (BOUNDARIES, MAX_STROKE_HOPS, display_domain, fingerprint, partition,
+                             restore_strokes)
+
+DEFAULT_LEGEND = {0: '纸白', **{v: MATERIALS[k][0] for k,v in CODES.items() if k != 'unknown'}}
+ROLES = BOUNDARIES | set(CONTEXT) | set(DETAILS)
+OPTIONS = {'schema','title','drawing','frame','mapping','width','dpi','unit','bands','cuts',
+           'siteMask','extension','protected','threshold','radius','hops','details','closeArea',
+           'legend','inks','layout','styleAssets','veilRole','checks','evidence','reviewCues','requiredCodes'}
+
+
+def require(test, message):
+    if not test:
+        raise ValueError(message)
+
+
+def distinct(pairs):
+    data = dict(pairs)
+    require(len(data) == len(pairs), "JSON 键重复")
+    return data
+
+
+def load_json(path):
+    return json.loads(Path(path).read_text(encoding='utf-8-sig'), object_pairs_hook=distinct)
+
+
+def local(root, name):
+    require(isinstance(name, str) and name.strip() and not Path(name).anchor, '请使用相对路径')
+    path = (root/name).resolve(strict=True)
+    require(path.is_relative_to(root.resolve()) and path.is_file(), '输入文件须在配置目录内')
+    return path
+
+
+def grid(shape):
+    require(len(shape) == 2 and all(type(d) is int and 0 < d <= 30000 for d in shape)
+            and math.prod(shape) <= 300000000, "图幅必须是有效的单通道注册网格")
+    return shape
+
+
+def raster(root, name, shape=None, *, binary=False):
+    path = local(root, name)
+    before = hash_file(path)
+    if path.suffix.lower() == '.npy':
+        a = np.load(path, mmap_mode='r', allow_pickle=False)
+        if not isinstance(a,np.ndarray):
+            a.close()
+            raise ValueError('仅允许单个 NPY 数组')
+    else:
+        require(path.suffix.lower() == '.png', '图层需为灰度 PNG 或 NPY')
+        # Read IHDR before allocating an image or inflating a compressed stream.
+        with path.open('rb') as f:
+            head = f.read(26)
+        require(head[:8] == b'\x89PNG\r\n\x1a\n' and head[12:16] == b'IHDR'
+                and head[24:26] == b'\x08\x00', "图层必须为 8 位灰度 PNG")
+        dims = grid((int.from_bytes(head[20:24],'big'), int.from_bytes(head[16:20],'big')))
+        require(shape is None or shape == dims, '像素尺寸不同，禁止静默缩放')
+        from studio.common import load
+        a = load(path)
+    grid(a.shape)
+    require(a.dtype == np.uint8 and (shape is None or a.shape == shape), '图层尺寸或位深不符')
+    # A read-only memory map is still backed by a mutable file. Detach before
+    # hashing the revision or passing any role to a second processing stage.
+    if isinstance(a,np.memmap):
+        a=np.array(a,copy=True,order='C')
+    require(hash_file(path)==before,'载入期间图层发生变化')
+    if binary:
+        require(all(not ((r!=0)&(r!=255)).any() for r in np.array_split(a, max(1,len(a)//256))),
+                '范围蒙版必须仅含 0 和 255')
+        return a != 0
+    return a
+
+
+def vector(root, spec):
+    source = local(root, spec['drawing'])
+    digest = hash_file(source)
+    if source.suffix.lower() == '.json':
+        d = load_json(source)
+        require('width' not in spec or spec['width'] == d['width'], '提取记录图宽不符')
+    else:
+        from cad.extract import extract
+        width = spec.get('width',3600)
+        require(type(width) is int and 0 < width <= 30000, '图宽无效')
+        with TemporaryDirectory() as temp:
+            dump = Path(temp)/'drawing.json'
+            extract(source,dump,width,spec.get('frame','0000-tukuang'))
+            d = read(dump)
+    require(hash_file(source) == digest, '读取期间图纸变化')
+    area, artwork = separate(d, spec.get('mapping'))
+    site, _ = target(area)
+    bands = {}
+    for key, entities in area['roles'].items():
+        if not entities or key in ('text','local'):
+            continue
+        if key=='track':
+            key='run'
+        if key not in ROLES:
+            continue
+        a = np.zeros_like(site)
+        draw(a,entities)
+        for e in entities:
+            for ring in e.get('holes',[]):
+                draw(a,[dict(points=ring,closed=True)])
+        bands[key] = a
+    inks = {}
+    for key in ('floor','fire','layout','detail'):
+        if artwork.get(key):
+            a=np.zeros_like(site)
+            draw(a,artwork[key],aa=True)
+            inks[key]=a
+    meta = dict(drawing=digest,registration=registration(d),diagnostics=d.get('diagnostics',{}),
+                modelUnits=d.get('modelUnits'),
+                transform=d.get('transform'),mapping=spec.get('mapping',{}))
+    # These channels point the designer to unusual interiors. They never
+    # become a cut, a colour label or a feature merely by being a review cue.
+    cues={}
+    layout=[e for e in artwork.get('layout',[]) if any(k in e['layer'] for k in ('水景','水池','泳池'))]
+    if layout:
+        cues['水景排版']=np.zeros_like(site)
+        draw(cues['水景排版'],layout)
+    if 'floor' in inks:
+        cues['建筑首层']=inks['floor']
+    for k,name in [('sport','运动标线'),('run','跑道标线')]:
+        if k in bands:
+            cues[name]=bands[k]
+    return area,site!=0,bands,inks,meta,d['dpi'],cues
+
+
+def required_codes(spec, legend):
+    # A custom legend declares the project's intended vocabulary. The built-in
+    # catalogue also contains optional layers that may not occur in any one drawing.
+    needed=spec.get('requiredCodes',sorted(set(legend)-{0}) if 'legend' in spec else [])
+    require(isinstance(needed,list) and all(type(k) is int and k in legend for k in needed)
+            and len(needed)==len(set(needed)),'必采类别需为图例内不重复的编号')
+    return sorted(needed)
+
+
+def application(root, spec, *, scope_path=None):
+    require(isinstance(spec,dict) and type(spec.get('schema')) is int and spec['schema']==1
+            and not set(spec)-OPTIONS, '请核对 schema=1 和配置字段')
+    require(('drawing' in spec) != ('siteMask' in spec), '只允许一个地块来源，图框不能代替地块')
+    if 'drawing' in spec:
+        area,site,bands,inks,meta,default_dpi,cues = vector(root,spec)
+    else:
+        require(not set(spec)&{'width','frame','mapping'},'已配准图层不能覆盖图框')
+        area,site,bands,inks,meta,default_dpi,cues = None,raster(root,spec['siteMask'],binary=True),{},{},{},None,{}
+    shape = site.shape
+    require(isinstance(spec.get('bands',{}),dict) and isinstance(spec.get('inks',{}),dict),
+            '证据和展示图层需按名称映射')
+    for key,name in spec.get('bands',{}).items():
+        require(key in ROLES and key not in bands, '无效或重复的证据角色 '+key)
+        bands[key] = raster(root,name,shape)
+    for key,name in spec.get('inks',{}).items():
+        require(key and '/' not in key and key not in inks, '无效或重复的展示图层')
+        inks[key] = raster(root,name,shape)
+    supplied=spec.get('reviewCues',{})
+    require(isinstance(supplied,dict),'复核提示需按名称映射')
+    for key,name in supplied.items():
+        require(key.strip() and len(key)<=100 and key not in cues, '复核提示名称无效或重复')
+        cues[key]=raster(root,name,shape)
+    cuts = spec.get('cuts',sorted(BOUNDARIES & bands.keys()))
+    require(isinstance(cuts,list) and cuts and all(isinstance(k,str) for k in cuts) and len(cuts)==len(set(cuts)) and
+            set(cuts)<=BOUNDARIES & bands.keys(),'仅明确指定的结构线可参与分面')
+    evidence = spec.get('evidence',sorted(bands.keys() & (set(CONTEXT)|set(DETAILS if spec.get('details',True) else ()))))
+    require(isinstance(evidence,list) and all(isinstance(k,str) for k in evidence) and len(evidence)==len(set(evidence)) and
+            set(evidence)<=bands.keys() & (set(CONTEXT)|set(DETAILS)),'未知特征图层')
+    dpi=spec.get('dpi',default_dpi)
+    require(type(dpi) in (int,float) and 1<=dpi<=9600,'请明确图纸分辨率')
+    unit=spec.get('unit',dpi/600)
+    require(type(unit) in (int,float) and 0<unit<=64,'特征尺度无效')
+    if 'hops' in spec:
+        require(type(spec['hops']) is int and 0<=spec['hops']<=MAX_STROKE_HOPS,
+                f'线下传播步数需为 0 至 {MAX_STROKE_HOPS} 的整数')
+    details=spec.get('details',True)
+    require(type(details) is bool,'details 必须为布尔值')
+    require(details or not set(evidence).intersection(DETAILS),
+            '使用细分证据时请开启 details，或显式限定 evidence')
+    legend=DEFAULT_LEGEND.copy()
+    if 'legend' in spec:
+        require(isinstance(spec['legend'],dict),'材质字典应以数字为键')
+        require(all(k.isascii() and k.isdecimal() and str(int(k))==k and 0<=int(k)<255
+                    and isinstance(v,str) and v.strip() and len(v)<=160
+                    for k,v in spec['legend'].items()),'材质编号 0–254，请使用明确名称')
+        legend={int(k):v for k,v in spec['legend'].items()}
+    require(0 in legend and len(legend)>1 and len(set(legend.values()))==len(legend),'需要纸白与可区分的材质')
+    settings=dict(schema=1,dpi=dpi,unit=unit,details=details,legend=legend,cuts=sorted(cuts),
+                  evidence=sorted(evidence),threshold=spec.get('threshold',1),radius=spec.get('radius',0),cad=meta)
+    extension=spec.get('extension')
+    protect=raster(root,spec['protected'],shape,binary=True) if 'protected' in spec else None
+    if isinstance(extension,dict):
+        require('selection' in extension,'接驳范围需先用 --exterior 复核并下载选择文件')
+        ext,settings['exterior']=resolve_exterior(root,extension,site,protect,bands,area,settings,record=scope_path)
+    else:
+        ext=raster(root,extension,shape,binary=True) if 'extension' in spec else None
+    domain=display_domain(site,ext,protect)
+    require(domain.any(),'所有可着色像素均被排除')
+    key=ground.source_key({**bands,'@site':site,'@domain':domain},settings)
+    return site,domain,bands,inks,area,key,settings,cues
+
+
+def cue_priority(owners, area, cues, queue, *, urgent=()):
+    """Ask about one representative per signal, without assigning its class.
+
+    Rank by interior ink count times density. Alternate rare and widespread signals; skip
+    previously answered representatives. Existing split/conflict reviews stay
+    first and the remaining order is stable. No answers enter the ranking.
+    """
+    n=len(area)
+    require(owners.ndim==2 and owners.dtype.kind in 'iu' and owners.size
+            and owners.min()>=0 and int(owners.max())+1==n and area.ndim==1
+            and (area[1:]>0).all(), '复核面索引无效')
+    require(queue.ndim==1 and queue.dtype.kind in 'iu' and np.all((queue>0)&(queue<n))
+            and len(np.unique(queue))==len(queue),'复核队列不完整或重复')
+    records=[]
+    for name,mask in sorted(cues.items()):
+        require(mask.shape==owners.shape and mask.dtype==np.uint8,'复核提示与分面不匹配')
+        hits=np.zeros(n,np.int64)
+        for y in range(0,len(mask),384):
+            r=slice(y,y+384)
+            hits+=np.bincount(owners[r][mask[r]!=0].astype(np.intp,copy=False),minlength=n)
+        hits[0]=0
+        count=int(np.count_nonzero(hits))
+        best=0 if not count else int(np.argmax(hits.astype(float)**2/np.maximum(1,area)))
+        records.append(dict(name=name,touched=count,face=best,pixels=int(hits[best]),digest=fingerprint(mask)))
+    # Ordering cannot depend on the language or spelling of the layer name.
+    spread=sorted({(r['touched'],-r['pixels']/int(area[r['face']]),r['face'])
+                   for r in records if r['face']})
+    representatives=[]
+    for j in range((len(spread)+1)//2):
+        representatives.append(spread[j][-1])
+        if j<len(spread)//2:
+            representatives.append(spread[-1-j][-1])
+    leading=set(map(int,urgent))
+    promote=dict.fromkeys(int(i) for i in queue if i in leading)
+    promote.update(dict.fromkeys(representatives))
+    rank={key:i for i,key in enumerate(promote)}
+    order=np.array(sorted(queue,key=lambda i:rank.get(i,len(rank))),dtype=queue.dtype)
+    return order,records
+
+
+def guard_model(values, marked, margin, required, *, trained):
+    """Abstain before combining with independent CAD evidence. Never revoke a sample."""
+    missing=sorted(set(required)-set(values[marked].tolist()))
+    ties=~marked & (margin==0) if trained else np.zeros(len(values),bool)
+    ties[0]=False
+    safe=values.copy()
+    safe[~marked if missing else ties]=ground.PENDING
+    return safe,missing,ties
+
+
+def cad_cut_network(barriers,shape,area):
+    """Preserve raw strokes and include the corresponding noded polygon outlines.
+
+    Polygon intersection precision and original endpoint rounding may differ at
+    half pixels. Treat both representations as boundary, never as two interiors.
+    Only explicitly selected structural roles can contribute either outline.
+    """
+    from studio.common import pts
+    from studio.scene import structural_faces
+    line=np.zeros(shape,np.uint8)
+    for a in barriers.values():
+        cv2.max(line,a,dst=line)
+    if area is None:
+        return line,line,None
+    prepared=structural_faces(area)
+    cuts=line.copy()
+    for role,faces in prepared[0].items():
+        if role in barriers:
+            for p in faces:
+                cv2.polylines(cuts,[pts(g.coords) for g in (p.exterior,*p.interiors)],True,255)
+    return line,cuts,prepared
+
+
+def geometric_votes(area,owners,n,prepared=None):
+    """Only uniform V3 interiors can supply an initial suggestion. No model trains on these votes."""
+    from studio.scene import solve
+    labels,objects,log=solve(area,prepared=prepared)
+    # A missing proposal and an explicit geometric veto are different states.
+    # Keep the latter even if every pixel happens to have the same code 255.
+    reasons=sorted({o['conflict'] for o in objects if o['material']=='unknown' and o.get('conflict')})
+    flags=np.zeros(len(objects)+1,np.uint8)
+    require(len(reasons)<=8, '几何冲突类型超限')
+    for o in objects:
+        if o['material']=='unknown' and o.get('conflict'):
+            flags[o['index']]=1<<reasons.index(o['conflict'])
+    veto=np.zeros(n,np.uint8)
+    codes=image_codes(labels,objects)
+    codes[(codes==0)|(codes==CODES['unknown'])]=ground.PENDING
+    lo=np.full(n,255,np.uint8)
+    hi=np.zeros(n,np.uint8)
+    for y in range(0,len(codes),384):
+        sl=slice(y,y+384)
+        np.minimum.at(lo,owners[sl],codes[sl])
+        np.maximum.at(hi,owners[sl],codes[sl])
+        if reasons:
+            np.bitwise_or.at(veto,owners[sl],flags[labels[sl]])
+    mixed=lo!=hi
+    mixed[0]=False
+    lo[mixed]=ground.PENDING
+    lo[0]=ground.PENDING
+    veto[0]=0
+    return lo,mixed,log.get('missing',[]),{
+        key:np.flatnonzero(veto & (1<<i)).tolist() for i,key in enumerate(reasons)}
+
+
+def reconcile(values, marked, queue, hints, mixed):
+    """A model that never saw a class cannot disprove it or veto its CAD evidence."""
+    observed=set(np.unique(values[marked]).tolist())
+    supported=(hints!=ground.PENDING)
+    available=supported & ~marked
+    seen=np.isin(hints,list(observed))
+    conflict=available & seen & (values!=ground.PENDING) & (hints!=values)
+    missing=sorted(set(np.unique(hints[supported]).tolist())-observed)
+    result=values.copy()
+    # When the examples do not cover even the CAD proposals, do not turn
+    # absence of contra-evidence into confident fills of unresolved interiors.
+    if missing:
+        result[~marked]=ground.PENDING
+    result[available]=hints[available]
+    result[mixed & ~marked]=ground.PENDING
+    urgent=conflict|mixed
+    order=np.r_[queue[urgent[queue]],queue[~urgent[queue]]]
+    log=dict(geometricVotes=int(available.sum()),mixedFaces=int(mixed.sum()),
+             ruleModelConflicts=int(conflict.sum()),sampledMixedFaces=int((marked&mixed).sum()),
+             unseenCadClasses=missing,conflictFaces=np.flatnonzero(conflict).tolist(),
+             splitCandidates=np.flatnonzero(mixed).tolist())
+    return result,order,log
+
+
+def conflict_scope(owners, contested, domain, hops):
+    """Exclude paint derived from any nearest contested face, including same-colour ties."""
+    require(owners.ndim==2 and owners.dtype.kind in 'iu' and owners.size and owners.min()>=0
+            and contested.dtype==np.bool_ and contested.shape==(int(owners.max())+1,)
+            and not contested[0], '无效的争议面索引')
+    # The minimum among tied nearest seeds is 1 iff any nearest source is contested.
+    rank=np.where(contested,1,2).astype(np.uint8)
+    rank[0]=0
+    nearest,_=restore_strokes(rank[owners],domain,hops)
+    return nearest==1
+
+
+def underpaint(material, owners, marked, unreached, domain, bands, close):
+    """Only gaps unreached by any source may seed a repair. Never seed it with an abstention."""
+    protect=((owners!=0)&marked[owners]) | ((material==ground.PENDING)&~unreached)
+    for key in ('building','site','opening','wall'):
+        if key in bands:
+            protect |= bands[key]!=0
+    return ground.close_ink_voids(material,(owners==0),protect,max_area=close,domain=domain)
+
+
+def resolve_exterior(root,extension,site,protect,bands,area,settings,*,dest=None,record=None):
+    import exterior
+    require(isinstance(extension,dict) and not set(extension)-{'frameInk','selection','ignoreSiteStroke'},
+            '接驳范围需指定图框线或范围选择文件，不能混入材质')
+    frame=raster(root,extension['frameInk'],site.shape) if 'frameInk' in extension else None
+    barriers={k:bands[k] for k in settings['cuts']}
+    ignore=extension.get('ignoreSiteStroke',False)
+    require(type(ignore) is bool and (not ignore or 'site' in barriers),'仅可忽略已指定的地块示意线')
+    # Site membership already clips the exterior. A confirmed administrative
+    # line can be omitted before asking for selection. All physical cuts remain.
+    ignored=barriers.pop('site') if ignore else None
+    _,lines,_=cad_cut_network(barriers,site.shape,area)
+    ids,stats,identity=exterior.candidates(site,protect,lines,frame,settings,ignored_ink=ignored)
+    selection=load_json(local(root,extension['selection'])) if 'selection' in extension else identity
+    if dest is not None:
+        return exterior.page(dest,lines,frame,ids,stats,identity,selection)
+    values,_,summary=exterior.decide(ids,stats,identity,selection)
+    if record is not None:
+        from registered_review import id_channels
+        write(record/'exterior.json',selection)
+        packed=np.empty((*ids.shape,3),np.uint8)
+        for start in range(0,len(ids),384):
+            packed[start:start+384]=id_channels(ids[start:start+384])
+        save(record/'exterior-ids.png',packed)
+    return values[ids]!=0,summary
+
+
+def run(config,out,*,review=None,photoshop=False,exterior=False):
+    specfile = Path(config).resolve(strict=True)
+    spec=load_json(specfile)
+    root=specfile.parent
+    with publish(out) as dest:
+        if exterior:
+            require(review is None and not photoshop and isinstance(spec,dict),
+                    '接驳范围与材质复核、出图分开执行')
+            extension=spec.pop('extension',{})
+            site,_,bands,_,area,_,settings,_=application(root,spec)
+            protect=raster(root,spec['protected'],site.shape,binary=True) if 'protected' in spec else None
+            return resolve_exterior(root,extension,site,protect,bands,area,settings,dest=dest)
+        site,domain,bands,inks,area,source,settings,cues=application(root,spec,scope_path=dest)
+        legend=settings['legend']
+        required=required_codes(spec,legend)
+        barriers={k:bands[k] for k in settings['cuts']}
+        line,cuts,prepared=cad_cut_network(barriers,site.shape,area)
+        added=int(np.count_nonzero(cuts!=line)) if prepared is not None else 0
+        separate_scope=bool(settings.get('exterior',{}).get('pixels'))
+        inside=domain&site if separate_scope else domain
+        n,owners,stats,centers=partition({'structural_detail':cuts},site.shape,threshold=settings['threshold'],
+                                         radius=settings['radius'],scope=inside)
+        del cuts
+        require(n>1,'线网没有留下任何可复核的面')
+        require(n<=1000001,'独立面过多，请排除排版和纹理线或分区处理')
+        xy_roles={k:bands[k] for k in settings['evidence']}
+        features,names,xy,depth=describe(owners,stats,centers,xy_roles,unit=settings['unit'],
+                                         details=settings['details'])
+        end=n
+        if separate_scope:
+            from exterior import append_faces
+            stats,features,xy,depth=append_faces(owners,stats,features,xy,depth,domain&~site,settings['unit'])
+            n=len(stats)
+        template=dict(source=source,owners=fingerprint(owners),samples=[])
+        observations=load_json(review) if review is not None else template
+        require(isinstance(observations,dict) and isinstance(observations.get('samples'),list),'样本文件格式无效')
+        values,marked,margin,queue,audit=ground.classify(owners,source,list(legend),stats,features,observations,
+                                                         learn_until=end)
+        values[:end],missing,contested=guard_model(values[:end],marked[:end],margin[:end],required,trained=audit['modelTrained'])
+        if 'exterior' in settings:
+            audit.update(siteFaces=end-1,exteriorFaces=n-end,siteEvidence=int(marked[:end].sum()),
+                         exteriorEvidence=int(marked[end:].sum()))
+        if separate_scope:
+            audit['firstExteriorFace']=end
+        audit.update(requiredCodes=required,missingRequired=missing)
+        if area is not None:
+            hints,mixed,unmatched,vetoes=geometric_votes(area,owners,n,prepared)
+            if legend!=DEFAULT_LEGEND:
+                # Geometry can reject a crossing under any legend. Its default
+                # numeric material codes have no meaning in a custom catalogue.
+                hints[:]=ground.PENDING
+            if separate_scope:
+                # A selected connection with a material sample is still not
+                # evidence that its class occurs inside the site.
+                interior=queue[queue<end]
+                values[:end],interior,diagnostics=reconcile(values[:end],marked[:end],interior,
+                                                             hints[:end],mixed[:end])
+                queue=np.r_[queue[queue>=end],interior]
+            else:
+                values,queue,diagnostics=reconcile(values,marked,queue,hints,mixed)
+            veto=np.zeros(n,bool)
+            for ids in vetoes.values():
+                veto[ids]=True
+            veto &= ~marked
+            values[veto]=ground.PENDING
+            audit.update(cadVetoes=vetoes,blockedCadFaces=np.flatnonzero(veto).tolist())
+            # Model ties do not invalidate a separate, uniform CAD suggestion.
+            contested &= hints[:end]==ground.PENDING
+            audit.update(unmatched=unmatched,**diagnostics)
+        del prepared
+        audit['canonicalEdgePixels']=added
+        audit['abstainedTies']=int(contested.sum())
+        queue,audit['reviewCues']=cue_priority(owners,stats[:,4],cues,queue,
+            urgent=audit.get('conflictFaces',[])+audit.get('splitCandidates',[])+audit.get('blockedCadFaces',[]))
+        del cues
+        hops=spec.get('hops',min(MAX_STROKE_HOPS,max(1,round(10*settings['unit']))))
+        material,ties,unreached=ground.paint(owners,values,inside,hops)
+        if separate_scope:
+            exterior_pixels=domain&~site
+            material[exterior_pixels]=values[owners[exterior_pixels]]
+            del exterior_pixels
+        close=spec.get('closeArea',0)
+        require(type(close) is int and 0<=close<=domain.size,'无效补缝面积')
+        holes=[]
+        disputed=ties|unreached|~domain
+        if close:
+            repaired,holes=underpaint(material,owners,marked,unreached,inside,bands,close)
+            disputed |= repaired!=material
+            material=repaired
+        require(not np.any((material!=0)&~domain),'着色越界')
+        from registered_review import write_review, check_routes
+        # Ties and underpaint are display repairs, not semantic connectivity evidence.
+        if 'conflictFaces' in audit:
+            conflict=np.zeros(n,bool)
+            conflict[audit['conflictFaces']+audit['splitCandidates']+audit['blockedCadFaces']]=True
+            if conflict.any():
+                disputed |= conflict_scope(owners,conflict,inside,hops)
+        checks=check_routes(spec.get('checks',[]),material,legend,disputed=disputed)
+        counts=np.bincount(material[site],minlength=256)
+        audit.update(source=source,owners=template['owners'],settings=settings,features=len(names),
+                     sitePixels=int(site.sum()),displayPixels=int(domain.sum()),extensionPixels=int((domain&~site).sum()),
+                     siteCodes={int(i):int(k) for i,k in enumerate(counts) if k},
+                     ties=int(ties.sum()),disputedPixels=int((disputed&domain).sum()),
+                     unreachableBeforeRepair=int(unreached.sum()),underpaint=holes,
+                     unknownPixels=int((material==ground.PENDING).sum()),materialDigest=fingerprint(material),
+                     checks=checks,failed=sum(not r['passed'] for r in checks),hops=hops,closeArea=close,
+                     renderingVerified=False,releaseReady=False)
+        write(dest/'review-template.json',template)
+        write(dest/'observations.json',observations)
+        np.save(dest/'owners.npy',owners,allow_pickle=False)
+        np.savez_compressed(dest/'faces.npz',xy=xy,area=stats[:,4],values=values,marked=marked,margin=margin,
+                            queue=queue,depth=depth)
+        save(dest/'materials.png',material)
+        save(dest/'ties.png',ties.astype('uint8')*255)
+        save(dest/'disputed.png',disputed.astype('uint8')*255)
+        save(dest/'unresolved.png',(material==ground.PENDING).astype('uint8')*255)
+        save(dest/'site.png',site.astype('uint8')*255)
+        save(dest/'display.png',domain.astype('uint8')*255)
+        # Release full-resolution input bands and diagnostics before constructing
+        # native masks alongside Photoshop's own composite and scratch buffers.
+        del barriers,xy_roles,bands,area,site,domain,ties,disputed,unreached
+        if photoshop:
+            require(not audit['failed'],'指定点位或通路未通过，不能向 Photoshop 导出')
+            require(np.any((material!=ground.PENDING)&(material!=0)),'无有效地面供 Photoshop 导出')
+            from surface_output import export_registered
+            export_registered(dest,root,spec,material,legend,inks,line,audit,local,load_json)
+            audit['renderingVerified']=True
+        write_review(dest,line,owners,values,material,legend,xy,stats,queue,observations,audit)
+        write(dest/'audit.json',audit)
+        write(dest/'seal.json',{p.relative_to(dest).as_posix():hash_file(p) for p in dest.rglob('*') if p.is_file()})
+    return audit
+
+
+def verify_rasters(root, material, owners, legend, audit):
+    shape=material.shape
+    rows=[slice(y,y+384) for y in range(0,shape[0],384)]
+    domain=raster(root,'display.png',shape,binary=True)
+    site=raster(root,'site.png',shape,binary=True)
+    allowed=np.zeros(256,bool)
+    allowed[[*legend,ground.PENDING]]=True
+    counts=np.zeros(256,np.int64)
+    extension=0
+    offsite=audit['settings'].get('exterior')
+    if offsite is not None:
+        from exterior import verify_selection
+        verify_selection(root,offsite,owners,domain,site,load_json(root/'exterior.json'))
+        first=audit.get('firstExteriorFace',audit['interiorFaces']+1)
+        require(type(first) is int and 1<first<=audit['interiorFaces']+1
+                and offsite['pixels']==audit['extensionPixels']
+                and len(offsite['selected'])==audit['interiorFaces']+1-first,
+                '接驳统计与入选范围不符')
+    for s in rows:
+        require(allowed[material[s]].all(),'材质编号不在当前图例内')
+        require(not np.any((~domain[s])&((material[s]!=0)|(owners[s]!=0))),
+                '显示域外存在材质或分面')
+        counts+=np.bincount(material[s][site[s]],minlength=256)
+        extension+=int(np.count_nonzero(domain[s]&~site[s]))
+        if offsite is not None:
+            require(np.array_equal(owners[s]>=first,domain[s]&~site[s]),'接驳面混入地块或丢失')
+    site_codes={str(i):int(k) for i,k in enumerate(counts) if k}
+    require(int(counts.sum())==audit['sitePixels'] and int(domain.sum())==audit['displayPixels']
+            and extension==audit['extensionPixels'] and site_codes==audit['siteCodes'],'地块或显示域统计不符')
+    del site
+    unresolved=raster(root,'unresolved.png',shape,binary=True)
+    require(all(np.array_equal(unresolved[s],material[s]==ground.PENDING) for s in rows),
+            '未决蒙版与材质不一致')
+    del unresolved
+    ties=raster(root,'ties.png',shape,binary=True)
+    disputed=raster(root,'disputed.png',shape,binary=True)
+    disputed_pixels=0
+    for s in rows:
+        require(not np.any(ties[s]&(~domain[s]|~disputed[s]|(owners[s]!=0)))
+                and not np.any(~domain[s]&~disputed[s]),'平票或争议蒙版范围不符')
+        disputed_pixels+=int(np.count_nonzero(disputed[s]&domain[s]))
+    require(int(ties.sum())==audit['ties'] and disputed_pixels==audit['disputedPixels'],'平票或争议统计不符')
+    return disputed
+
+
+def verify_rendering(root, manifest, audit, shape):
+    require({'appearance.png','photoshop/任务.json','photoshop/读回验收.json','photoshop/PS会话.json'}<=set(manifest),
+            '缺失 Photoshop 记录或效果预览')
+    task=load_json(root/'photoshop'/'任务.json')
+    receipt=load_json(root/'photoshop'/'读回验收.json')
+    state=load_json(root/'photoshop'/'PS会话.json')
+    proof=task['provenance']
+    name=task.get('name')
+    require(isinstance(name,str) and name and '/' not in name and '\\' not in name
+            and name not in ('快速预览','全区正常显示'),'无效的成品名')
+    require(task.get('kind')=='surfaces' and task.get('status')=='proposal' and task.get('releaseReady') is False
+            and (task.get('height'),task.get('width'))==shape and receipt.get('size')==list(shape[::-1])
+            and receipt.get('name')==name and state['unchanged'] is True and state['result'].startswith('OK ')
+            and receipt['releaseReady'] is False and receipt['pngDifference']==0
+            and task['groundDigest']==audit['materialDigest'] and proof['source']==audit['source']
+            and proof['owners']==audit['owners'] and proof['samples']==manifest['observations.json']
+            and proof['legend']==audit['settings']['legend'],'宿主回执与当前建议不一致')
+    expected={name+'.psd',name+'.png','快速预览.png'}
+    if task.get('veilRole'):
+        expected.add('全区正常显示.png')
+    products=receipt.get('files')
+    require(isinstance(products,dict) and set(products)==expected
+            and all('photoshop/'+f in manifest and manifest['photoshop/'+f]==products[f] for f in expected),
+            '成品清单或摘要不对应当前宿主回执')
+    if 'pngProfileSHA256' in task:
+        profile=task['pngProfileSHA256']
+        require(isinstance(profile,str) and len(profile)==64 and all(c in '0123456789abcdef' for c in profile)
+                and receipt.get('pngProfilesVerified') is True
+                and receipt.get('pngProfiles')=={f:profile for f in expected if f.endswith('.png')},
+                'PNG 色彩配置与宿主回执不一致')
+
+
+def verify_revision(folder):
+    """Offline consistency check against the supplied manifest. No host calls or signature claim."""
+    from registered_review import check_routes
+    from studio.surfaces import bind_review
+    root=Path(folder).resolve(strict=True)
+    manifest=load_json(local(root,'seal.json'))
+    files={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+    require(isinstance(manifest,dict) and set(manifest)==files-{'seal.json'},'复核目录缺少文件或混入了其他版本')
+    required={'audit.json','review.html','observations.json','owners.npy','materials.png','faces.npz',
+              'site.png','display.png','ties.png','unresolved.png','disputed.png','boundaries.png','preview.png'}
+    require(required<=set(manifest),'复核目录不完整')
+    for rel,digest in manifest.items():
+        require(hash_file(local(root,rel))==digest,'版本文件已变化 '+rel)
+    audit=load_json(root/'audit.json')
+    require(audit['releaseReady'] is False and audit['status']=='proposal'
+            and type(audit['renderingVerified']) is bool,'材质建议或验收状态无效')
+    legend={int(k):v for k,v in audit['settings']['legend'].items()}
+    require(0 in legend and all(0<=k<ground.PENDING for k in legend),'材质图例无效')
+    owners=np.load(root/'owners.npy',mmap_mode='r',allow_pickle=False)
+    require(owners.dtype==np.int32 and fingerprint(owners)==audit['owners'],'分面与记录不一致')
+    shape=grid(owners.shape)
+    samples=load_json(root/'observations.json')
+    n=audit['interiorFaces']+1
+    require(1<n<=1000001,'无效的分面数量')
+    labels,marked=bind_review(owners,audit['source'],list(legend),np.zeros(n,np.uint8),samples)
+    require(int(marked.sum())==audit['evidenceFaces'],'复核样本计数不符')
+    supplied={'exterior.json','exterior-ids.png'}&set(manifest)
+    if 'exterior' in audit['settings'] or supplied:
+        require(len(supplied)==2 and isinstance(audit['settings'].get('exterior'),dict),'缺失接驳选择或候选面记录')
+        first=audit.get('firstExteriorFace',n)
+        require(type(first) is int and 1<first<=n and audit['siteFaces']==first-1 and audit['exteriorFaces']==n-first
+                and int(marked[first:].sum())==audit['exteriorEvidence']
+                and int(marked[:first].sum())==audit['siteEvidence'],'地块或接驳面数量不符')
+    material=raster(root,'materials.png',shape)
+    require(fingerprint(material)==audit['materialDigest'] and
+            np.count_nonzero(material==ground.PENDING)==audit['unknownPixels'],'材质与记录不一致')
+    with np.load(root/'faces.npz',allow_pickle=False) as faces:
+        values=faces['values']
+        require(values.shape==(n,) and values.dtype==np.uint8 and np.array_equal(faces['marked'],marked) and
+                np.array_equal(values[marked],labels[marked]),'样本与分面决定不一致')
+        if 'firstExteriorFace' in audit:
+            first=audit['firstExteriorFace']
+            require('exterior' in audit['settings'] and type(first) is int and 1<first<n
+                    and int(marked[first:].sum())==audit['exteriorEvidence']
+                    and np.all(values[first:][~marked[first:]]==ground.PENDING),'接驳赋色未经独立复核')
+        for start in range(0,len(owners),384):
+            s=slice(start,start+384)
+            require(not np.any((owners[s]!=0)&(material[s]!=values[owners[s]])),'面内材质与决定不一致')
+    disputed=verify_rasters(root,material,owners,legend,audit)
+    checks=check_routes(audit['checks'],material,legend,disputed=disputed)
+    require(checks==audit['checks'] and sum(not r['passed'] for r in checks)==audit['failed'],
+            '重新检查点位或通路时发现差异')
+    if audit['renderingVerified']:
+        verify_rendering(root,manifest,audit,shape)
+    return dict(files=len(manifest),checks=len(checks),failed=audit['failed'],releaseReady=False,
+                materialDigest=audit['materialDigest'],renderingVerified=audit['renderingVerified'])
+
+
+def main():
+    parser=argparse.ArgumentParser(description='读取 CAD 或已配准线稿，按设计师样本生成可复核彩平')
+    parser.add_argument('config',type=Path,nargs='?')
+    parser.add_argument('--out',type=Path)
+    parser.add_argument('--verify',type=Path,help='离线复核已有目录的封存、样本、材质与点位通路')
+    parser.add_argument('--review',type=Path)
+    parser.add_argument('--photoshop',action='store_true')
+    parser.add_argument('--exterior',action='store_true',help='单独选择红线外可展示的接驳面，不赋予材质')
+    args=parser.parse_args()
+    if args.verify:
+        if args.config or args.out or args.review or args.photoshop or args.exterior:
+            parser.error('--verify 只能单独使用')
+        print(json.dumps(verify_revision(args.verify),ensure_ascii=False))
+        return
+    if not args.config or not args.out:
+        parser.error('生成模式需要配置文件与 --out')
+    if args.exterior:
+        scope=run(args.config,args.out,review=args.review,photoshop=args.photoshop,exterior=True)
+        print(json.dumps(scope,ensure_ascii=False))
+        print((args.out/'review.html').resolve())
+        return
+    audit=run(args.config,args.out,review=args.review,photoshop=args.photoshop)
+    fields=('interiorFaces','evidenceFaces','siteFaces','siteEvidence','exteriorFaces','exteriorEvidence',
+            'unknownPixels','failed','renderingVerified','releaseReady')
+    print(json.dumps({k:audit[k] for k in fields if k in audit},ensure_ascii=False))
+    print((args.out/'review.html').resolve())
+
+
+if __name__=='__main__':
+    main()

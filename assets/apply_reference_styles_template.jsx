@@ -31,17 +31,18 @@ function findTargetDocument() {
 
 __SHARED_JSX_find_layer__
 
-function findPath(doc, path) {
+function findPath(doc, path, layerType) {
     var parts = path.split('/');
     var container = doc;
     var found = null;
     for (var p = 0; p < parts.length; p++) {
         found = null;
+        var expectedType = p + 1 == parts.length ? layerType : 'LayerSet';
         for (var i = 0; i < container.layers.length; i++) {
-            if (container.layers[i].name == parts[p]) {
-                found = container.layers[i];
-                break;
-            }
+            var item = container.layers[i];
+            if (item.name != parts[p] || item.typename != expectedType) continue;
+            if (found) return null;
+            found = item;
         }
         if (!found) return null;
         container = found;
@@ -62,12 +63,12 @@ function findLayerByPrefix(container, prefix) {
 }
 
 function findReferenceStyle(doc, targetName, sourcePath) {
-    var source = findPath(doc, sourcePath);
+    var source = findPath(doc, sourcePath, 'ArtLayer');
     if (source) return source;
-    var group = findPath(doc, '参考材质库-模型0707');
-    if (!group || group.typename != 'LayerSet') return null;
+    var group = findPath(doc, '参考材质库-模型0707', 'LayerSet');
+    if (!group) return null;
     var prefix = '样式-' + targetName + '-来自-';
-    var exact = findPath(group, prefix + sourcePath.replace(/\//g, '_'));
+    var exact = findPath(group, prefix + sourcePath.replace(/\//g, '_'), 'ArtLayer');
     return exact || findLayerByPrefix(group, prefix);
 }
 

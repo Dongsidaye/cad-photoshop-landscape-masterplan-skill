@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass
+from fractions import Fraction
 from math import atan2, ceil, degrees, hypot, isfinite
 
 from ezdxf import bbox, path
@@ -141,7 +142,9 @@ def find_frame(doc, layers, width, requested_layer):
         edges = [b - a for a, b in zip(vertices, vertices[1:] + vertices[:1])]
         if min(edge.magnitude for edge in edges) == 0:
             continue
-        tangents = [edge.normalize() for edge in edges]
+        # Direct division keeps an axis-aligned unit vector exact. Multiplying
+        # by a rounded reciprocal can turn e.g. a 98-unit edge into 1 - 1 ulp.
+        tangents = [Vec3(edge.x / edge.magnitude, edge.y / edge.magnitude) for edge in edges]
         if any(abs(a.dot(b)) > 1e-3 for a, b in zip(tangents, tangents[1:] + tangents[:1])):
             continue
         right = max(tangents, key=lambda edge: (edge.x, edge.y))
@@ -166,7 +169,10 @@ def find_frame(doc, layers, width, requested_layer):
 
     _, origin, right, down, wcs_width, wcs_height, layer, entity_id = best
     scale = width / wcs_width
-    return CanvasTransform(origin, right, down, scale, width, max(1, ceil(wcs_height * scale)), layer, entity_id)
+    # Ceil the ratio once. 7 * (58 / 14) evaluates to 29.000000000000004.
+    # Keep genuine fractional extents instead of subtracting an epsilon.
+    height = ceil(width * Fraction(wcs_height) / Fraction(wcs_width))
+    return CanvasTransform(origin, right, down, scale, width, max(1, height), layer, entity_id)
 
 
 def projected_points(entity_path, matrix, transform):

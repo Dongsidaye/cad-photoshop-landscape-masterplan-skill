@@ -1,6 +1,6 @@
 # 景观彩平工作流 · 从 CAD 总平到可编辑 PSD
 
-> 从 DWG、DXF 或对象工坊项目出发，复核铺装与绿化边界，按图层标准生成带蒙版和原生效果的 Photoshop 彩平。支持 Antigravity、Codex、Claude Code 和 OpenClaw 的 Agent Skill 格式。
+> 从 DWG、DXF、同图框单色线稿或对象工坊项目出发，逐面核对铺装、绿化与水景，按图层标准生成带蒙版和原生效果的 Photoshop 彩平。支持 Antigravity、Codex、Claude Code 和 OpenClaw 的 Agent Skill 格式。
 
 [![version V3](docs/badges/version.svg)](workflow_v3/README.md)
 [![canvas 3600 px 或 A1 600 dpi](docs/badges/canvas.svg)](#选择入口)
@@ -53,7 +53,8 @@
 
 | 手头有什么 | 建议从哪里开始 | 需要的软件或资料 | 可以得到什么 |
 | --- | --- | --- | --- |
-| 刚下载仓库，想看一次完整的材质复核 | [庭院示例](#庭院示例) | Python 和 V3 依赖 | 虚构 DXF、两版预览、通路检查结果 |
+| 刚下载仓库，想看一次完整的材质复核 | [庭院示例](#庭院示例) | Python 和 V3 依赖 | 虚构 DXF、预览、分区与通路检查结果 |
+| 想点选纠错、校准本项目，或有已配准的分层线稿 | [逐面复核](#逐面复核) | Python 与本项目图例，出图另配本地样式和 Photoshop | 离线复核页、可复用样本、争议蒙版、可选分层 PSD |
 | 有自己的 DXF 或 DWG，想查漏填、错色 | [V3 材质复核](#材质复核) | Python。直接读 DWG 还需 AutoCAD Core Console | 对象、材质蒙版、预览和审查记录 |
 | 有对象工坊项目或 CAD，要沿用莆田标准 | [V3 分层出图](#分层出图) | Windows 桌面版 Photoshop、匹配的本地样式库 | 可编辑 PSD、PNG、TIFF 和效果对照 |
 | 要从 DWG 制作 A1、600 dpi 正式图纸 | [A1 魔棒流程](#a1-魔棒流程) | AutoCAD、Photoshop、Node.js，可另配参考 PSD | 同源 PDF、分层 PSD、JPG 和选区记录 |
@@ -113,7 +114,7 @@ python -X utf8 .\scripts\install_skill.py --workspace $project --agent all --che
 
 ![初判中一段绿地横穿西侧环路。按设计铺装范围复核后，灰色步道在 A、B 两点之间重新连通](docs/images/02-check.png)
 
-*上图截自示例程序的两版预览，另加 A、B 标记。左图的浅绿区域切断了步道，右图的灰色铺装已经接通。*
+*这是早期版本留下的反例。左图的浅绿区域截断了步道，右图的灰色铺装已经接通。当前版本利用独立铺装分隔线、共边另一侧归属和闭合铺装范围，首次分区已能通过这段检查。*
 
 ### 在本机复现
 
@@ -130,14 +131,37 @@ Get-Content -Encoding utf8 .\outputs\court\routes.json
 
 | 打开 `outputs\court` 下的文件 | 重点看哪里 |
 | --- | --- |
-| `project\v0001\preview.png` | 环路西侧有铺装格被识别成绿地，截断了步道 |
-| `project\v0002\preview.png` | 按设计范围改判后，检查弧形路缘和入户路是否仍然连续 |
-| `routes.json` | 初判 `first.brokenRoutes` 包含“西侧环路”，复核后 `reviewed.brokenRoutes` 为空 |
-| `project\v0002\audit.json` | 查看 `pendingObjects`、`failedChecks` 和 `releaseReady`，了解整图还有哪些待核项 |
+| `project\v0001\preview.png` | 检查环路西侧和水池边缘的铺地连续性 |
+| `routes.json` | 当前示例初判与复查均为 3 点、3 路通过，两组 `brokenRoutes` 均为空 |
+| `project\v0001\audit.json` | 查看 `pendingObjects`、`failedChecks` 和 `releaseReady`，了解整图还有哪些待核项 |
+| `case.json` | 同一份 DXF 的逐面复核配置。示例检查点按输出宽度换算 |
 
-**第二版为什么能修好？** [示例脚本](docs/demo_court.py)在绘制 DXF 时保留了设计者指定的铺装范围。复核时，只对尚未手改、仍待核的地面对象做判断。对象至少有 95% 的像素落在这片铺装内，才将它改判为硬质。这个范围和阈值只用于演示，换一张图就需要重新核对设计依据。
+**历史反例如何复查？** [示例脚本](docs/demo_court.py)在绘制 DXF 时保留了设计者指定的铺装范围。复查时，只对尚未手改、仍待核的地面对象做判断。对象至少有 95% 的像素落在这片铺装内，才将它改判为硬质。没有需要修改的对象时沿用原版本。这个范围和阈值只用于示例。
 
 本例的水池、北侧绿篱、外廊下草坪三个采样点均通过检查。修正后，西侧环路、西北入户和东西主路也全部连通。**这六项局部检查通过，整图仍有待核对象。** `routes.json` 记录示例中指定的点和路段，整图状态要另看 `audit.json`。
+
+## 逐面复核
+
+先按上节生成庭院。下面的入口只读取配置列出的 CAD 和本轮样本。用浏览器打开 `review.html` 即可离线操作。点选图面、按编号定位或在局部原图中检查狭窄绿带。选定材质后点击“下载已选样本”，保存为 `outputs\court\review.json`。
+
+~~~powershell
+python -X utf8 -B workflow_v3/registered.py outputs/court/case.json --out outputs/court/first
+Start-Process outputs/court/first/review.html
+~~~
+
+保存样本后重算到新目录。原图、图例和分面保持一致时，已采样面的决定会被保留。跨过路缘的混合面应先修正分界。添加、修改或撤销样本后，须重算才能更新建议和通路。
+
+~~~powershell
+python -X utf8 -B workflow_v3/registered.py outputs/court/case.json --review outputs/court/review.json --out outputs/court/second
+~~~
+
+检查 `audit.json` 的 `failed`、`missingRequired`、`blockedCadFaces` 和 `unknownPixels`。配置好 Photoshop 和莆田样式库后，使用新目录并追加 `--photoshop`，可在复核页切换到真实出图效果。当前版本始终保留未审签状态。
+
+道路需要伸出红线时，用[场外接驳复核](workflow_v3/README.md#地块与场外接驳)先选显示范围，再给道路确认材质。这样可以保留铺装与入口的关系，场外采样也不会改变地块内训练。导出时核对主图、预览和可选的淡显对照图是否沿用 PSD 的 RGB 色彩配置。
+
+要验证缩放是否引起材质跳变，运行 `python -X utf8 -B docs/demo_court.py outputs/scales --check-scales`。它从同一份虚构 DXF 独立计算五个图宽，出图后才使用示例设计几何统计整图和 30 项局部检查。结果可在 `scales.json` 查看。该试验只检验这份合成设计的重复性。
+
+[输入格式、样式和验收口径](workflow_v3/README.md#逐面复核与分层输出) · [回归台账](tests/REGRESSIONS.md) · [不变量与反例](tests/INVARIANTS.md)
 
 ## 材质复核
 

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<title>彩平复核工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#21362f;background:#f2f4ef;font:15px/1.55 system-ui,"Microsoft Yahei",sans-serif}
+header,nav,footer,.switch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding:20px 3vw 12px}h1{font-size:22px;margin:0}header b{color:#995817;background:#f9e6ca;padding:2px 10px;border-radius:18px;font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;padding:0 3vw 24px}
+section,aside{background:white;border:1px solid #d7ded9;border-radius:13px;min-width:0;padding:16px}
+nav{justify-content:space-between;margin-bottom:10px}
+button,select{font:inherit;border-radius:8px;border:1px solid #bccbc1;background:white;color:inherit;padding:6px 11px;cursor:pointer}
+button:hover,button.on{background:#e0eee8;border-color:#48896c}button:focus-visible,select:focus-visible{outline:3px solid #da934a}
+#save{background:#185841;color:white;padding:9px 16px;margin-left:auto}select{width:100%;margin:10px 0}h2{font-size:16px;margin:0 0 8px}
+#frame{height:calc(100vh - 245px);min-height:370px;overflow:auto;border:1px solid #dae3df;border-radius:6px;background:#f4f5f3}
+#plane{position:relative;width:100%;line-height:0;cursor:crosshair}#plan{width:100%;height:auto;user-select:none}
+#pin{width:22px;height:22px;background:#ff894230;border:3px solid #e67522;outline:2px solid #fff;border-radius:50%;position:absolute;pointer-events:none;transform:translate(-50%,-50%);box-shadow:0 0 0 3px #202a2450}
+footer{margin:13px 0 0}small,p{font-size:13px;color:#576e65}hr{border:none;border-top:1px solid #dae3df;margin:18px 0}
+#status{font-variant-numeric:tabular-nums;padding:10px 0;min-height:45px}#checks{padding-left:20px;margin:6px 0}
+.bad{color:#9a4314}#help{margin-left:auto}#cursor{color:#175c40;font-weight:600}
+#seek{display:flex;gap:7px;margin:10px 0}#number{font:inherit;min-width:0;flex:1;border:1px solid #bccbc1;border-radius:8px;padding:5px 9px}
+#lens{display:block;width:min(100%,258px);margin:10px auto 4px;aspect-ratio:1;image-rendering:pixelated;cursor:crosshair;background:#eef2ed;border-radius:7px}
+#lensNote{display:block;text-align:center}button:disabled{cursor:default;opacity:.5}
+#scopeMap{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+@media(max-width:840px){main{grid-template-columns:1fr}#frame{height:45vh;min-height:220px}header{gap:8px}#help{margin-left:0}#save{margin-left:0}}
+</style>
+<header><h1>彩平复核工作台</h1><b>建议稿 · 未审签</b><small id="help">点图选面，或按面积与争议程度逐个核对</small><button id="save">下载已选样本</button></header>
+<main><section>
+<nav><div class="switch"><button id="paint" class="on">材质建议</button><button id="line">分面线</button><button id="effect" hidden>出图效果</button></div>
+<div class="switch"><button id="minus">缩小</button><button id="reset">全图</button><button id="plus">放大</button></div></nav>
+<div id="frame"><div id="plane"><img id="plan" src="preview.png" draggable="false" alt="彩平材质与线稿"><canvas id="scopeMap" hidden></canvas><i id="pin" hidden></i></div></div>
+<footer><span id="cursor" role="status">加载面索引</span><small id="size"></small></footer>
+</section><aside><h2>选择该面的材质</h2><div class="switch"><button id="prev">上一面</button><button id="next">下一面</button></div>
+<form id="seek"><input id="number" type="number" min="1" step="1" placeholder="输入面编号" aria-label="面编号" required><button>定位</button></form>
+<canvas id="lens" width="129" height="129" aria-label="原尺寸分面索引"></canvas><small id="lensNote">局部原图索引 · 橙色为当前面</small>
+<div id="status"></div><p id="signal"></p><p id="warning" class="bad"></p><label>样本决定<select id="choice"><option value="">未指定</option></select></label>
+<div class="switch"><button id="adopt">采纳建议</button><button id="clear">撤回样本</button></div>
+<p id="count"></p><p id="instructions">选项只改变样本清单。下载后用同一配置与 <code>--review</code> 重算，检查新图和通路。面内用途不一致时应先补边界、重新分面。</p>
+<hr><h2>本轮检查</h2><ul id="checks"></ul><small id="detail"></small><p id="conflicts"></p><p id="hints">建议图仅作分类示意。点图或局部放大区按原始像素查询。深灰为边界或范围外，细窄区域可按编号定位。最终效果以 Photoshop 出图为准。</p>
+</aside></main>
+<script>
+'use strict';
+const data=@@DATA@@;
+const $=id=>document.getElementById(id), text=(id,s)=>$(id).textContent=s;
+const known={...data.known}, [w,h]=data.size;
+const order=[...data.queue,...Object.keys(known).map(Number)], row=data.rows;
+const rank=new Map(order.map((v,i)=>[v,i]));
+let cursor=0, current=0, scale=1, dirty=false, generation=0, focus=null;
+$('number').max=row.length-1;
+$('seek').onsubmit=e=>{e.preventDefault();select(Number($('number').value),true)};
+for(const [k,v] of Object.entries(data.legend)) $('choice').add(new Option(v,k));
+text('size',w+' × '+h+' px');
+for(const r of data.checks){
+  const li=document.createElement('li');li.className=r.passed?'':'bad';
+  li.textContent=r.name+' · '+(r.passed?'通过':'需核查');$('checks').append(li);
+}
+if(!data.checks.length)text('checks','尚未指定检查点或通路');
+text('detail','线下等距像素 '+data.ties.toLocaleString()+' · 未决像素 '+data.unresolved.toLocaleString());
+text('conflicts','分面待核 '+data.mixed.length+' · 几何拒判 '+data.blockedCad.length+' · 规则与样本冲突 '+data.conflicts.length+
+    (data.blocked.length?'。缺少必采类别 '+data.blocked.map(k=>data.legend[k]).join('、')+'，暂停模型外推。':'')+
+    (data.untrained.length?'。图例内尚未采样的类别有 '+data.untrained.map(k=>data.legend[k]).join('、')+'。该图不一定含有全部类别。':''));
+const isScope=Boolean(data.exteriorIndex);
+let overlay=null;
+function updateScope(){
+  if(!isScope)return;
+  let area=0;
+  for(const [id,v] of Object.entries(known))if(v===1)area+=row[id][3];
+  text('detail','允许展示 '+area.toLocaleString()+' px · 不改变红线内面积');
+  if(!overlay)return;
+  const {ctx,ids,mask}=overlay;
+  const p=mask.data;
+  for(let i=0;i<ids.length;i++){
+    const id=ids[i], j=i*4, v=known[id];
+    p[j]=v===1?0:60;p[j+1]=v===1?118:60;p[j+2]=v===1?89:60;p[j+3]=v==null?0:200;
+  }
+  ctx.putImageData(mask,0,0);
+}
+if(isScope){
+  document.title=document.querySelector('h1').textContent='地块外接驳复核';
+  document.querySelector('header b').textContent='仅选范围';
+  document.querySelector('aside h2').textContent='是否允许在此面显示';
+  text('paint','接驳候选');text('save','下载范围选择');text('clear','撤回选择');
+  text('instructions','下载后将文件放到配置目录，填入 extension.selection，再运行材质复核。未选区域保持空白。');
+  text('hints','深绿为允许显示，深灰为排除。其余色块帮助分辨相邻面。图框与结构线只限界，不提供任何材质。发现道路与空白连在一起时，先补实测分界再复核。');
+  text('checks','逐面核对接驳是否越过路缘');text('conflicts','');text('help','只选择图中需要表达的外部空间');
+  $('adopt').hidden=true;
+  const map=$('scopeMap'), img=new Image();
+  img.src='data:image/png;base64,'+data.exteriorIndex;
+  img.decode().then(()=>{
+    map.width=img.naturalWidth;map.height=img.naturalHeight;
+    const ctx=map.getContext('2d');
+    ctx.drawImage(img,0,0);
+    const mask=ctx.getImageData(0,0,map.width,map.height),p=mask.data;
+    const ids=new Uint32Array(p.length/4);
+    for(let i=0;i<ids.length;i++)ids[i]=p[4*i]+256*p[4*i+1]+65536*p[4*i+2];
+    overlay={ctx,ids,mask};updateScope();map.hidden=!$('paint').classList.contains('on')
+  }).catch(()=>text('warning','范围预览不可用，请检查面索引'));
+}
+function pauseSelection(message){
+  current=0;$('pin').hidden=true;
+  for(const k of ['choice','adopt','clear'])$(k).disabled=true;
+  $('choice').value='';text('cursor',message);text('status',message);
+  text('warning','');text('signal','');
+}
+function select(id,center=false,where=null){
+  const revision=++generation;
+  if(!id||!rank.has(id)){pauseSelection('这里是边界或范围外，请重新选面');return}
+  current=id;cursor=rank.get(id);
+  const [x,y,v,area]=row[id];
+  $('number').value=id;$('choice').disabled=false;$('clear').disabled=false;
+  $('choice').value=known[id]??'';
+  $('adopt').disabled=v===255;
+  text('cursor','面 '+id+'　·　内部点 ('+x+', '+y+')');
+  text('status','面积 '+area.toLocaleString()+' px　·　'+(data.known[id]!=null?'上轮样本':'建议')+' '+(data.legend[v]??'未决'));
+  const cues=data.cues.filter(s=>s.face===id).map(s=>s.name);
+  text('signal',cues.length?'优先核对 '+cues.join('、')+'。线索只提示查图，材质由你确认。':'');
+  if(id>=data.firstExteriorFace)text('signal','地块外接驳面。请单独确认材质，此处样本不参与地块内推断。');
+  const messages={water_path:'水岸与通路共边',kerb_only:'单独路缘缺少用途证据',role_overlap:'不同闭合材质范围重叠'};
+  const issues=Object.entries(data.vetoes).filter(([k,ids])=>ids.includes(id)).map(([k])=>messages[k]||k);
+  text('warning',issues.length?issues.join('、')+'。请先核对边界和用途。':data.mixed.includes(id)?'CAD 在此面内有多种用途，请先核对分界。':
+    data.conflicts.includes(id)?'模型和 CAD 证据冲突，当前保留 CAD 建议。':'');
+  const p=$('pin');p.hidden=false;p.style.left=(x+.5)*100/w+'%';p.style.top=(y+.5)*100/h+'%';
+  text('count','已采样 '+Object.keys(known).length+' / '+order.length+' 面'+(dirty?' · 有未下载更改':''));
+  if(isScope){
+    text('status','面积 '+area.toLocaleString()+' px　·　'+(data.legend[known[id]]??'尚未选择'));
+    text('count','已复核 '+Object.keys(known).length+' / '+order.length+' 面'+(dirty?' · 有未下载更改':''));
+    updateScope()
+  }
+  if(center)p.scrollIntoView({block:'nearest',inline:'nearest'});
+  const [cx,cy]=where||[x,y];inspect(cx,cy,id,revision).catch(()=>indexError(revision));
+}
+function set(value){if(!current)return;if(value==='')delete known[current];else known[current]=Number(value);dirty=true;select(current)}
+$('choice').onchange=e=>set(e.target.value);
+$('adopt').onclick=()=>{if(current&&row[current][2]!==255)set(row[current][2])};
+$('clear').onclick=()=>set('');
+$('prev').onclick=()=>select(order[(cursor-1+order.length)%order.length],true);
+$('next').onclick=()=>select(order[(cursor+1)%order.length],true);
+const views={paint:'preview.png',line:'boundaries.png',effect:'appearance.png'};
+if(data.hasAppearance)$('effect').hidden=false;
+for(const [k,url] of Object.entries(views))$(k).onclick=()=>{
+  if(isScope)$('scopeMap').hidden=k!=='paint'||!overlay;
+  $('plan').src=url;for(const b of Object.keys(views))$(b).classList.toggle('on',k===b);
+};
+function zoom(n){scale=Math.min(12,Math.max(n,1));$('plane').style.width=(scale*100)+'%';if(current)$('pin').scrollIntoView({block:'nearest',inline:'nearest'})}
+$('minus').onclick=()=>zoom(scale/1.6);$('plus').onclick=()=>zoom(scale*1.6);$('reset').onclick=()=>zoom(1);
+// Decode only the neighbouring original-resolution tiles, never all A1 pixels at once.
+const side=data.tileSize, cols=Math.ceil(w/side), tiles=new Map(), size=$('lens').width;
+const lens=$('lens').getContext('2d');
+function tile(index){
+  if(tiles.has(index))return tiles.get(index);
+  const img=new Image();img.src='data:image/png;base64,'+data.ownerTiles[index];
+  const pending=img.decode().then(()=>img);
+  if(tiles.size>=6)tiles.delete(tiles.keys().next().value);
+  tiles.set(index,pending);return pending;
+}
+function indexError(n){
+  if(n!==generation)return;
+  focus=null;pauseSelection('局部索引加载失败，请核对原始文件');
+  lens.clearRect(0,0,size,size)
+}
+async function inspect(x,y,id,n){
+  focus=null;
+  const left=x-(size>>1),top=y-(size>>1);
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+  const c=canvas.getContext('2d',{willReadFrequently:true});
+  for(let j=Math.max(0,Math.floor(top/side));j*side<Math.min(h,top+size);j++)
+    for(let i=Math.max(0,Math.floor(left/side));i*side<Math.min(w,left+size);i++){
+      const img=await tile(j*cols+i);
+      if(n!==generation)return;
+      c.drawImage(img,i*side-left,j*side-top);
+    }
+  const image=c.getImageData(0,0,size,size), pixels=image.data;
+  const ids=new Uint32Array(size*size);
+  for(let k=0;k<ids.length;k++){
+    const p=k*4;ids[k]=pixels[p]+256*pixels[p+1]+65536*pixels[p+2];
+    const color=!ids[k]?[51,65,62]:ids[k]===id?[241,142,53]:data.colors[row[ids[k]][2]];
+    pixels[p]=color[0];pixels[p+1]=color[1];pixels[p+2]=color[2];
+  }
+  if(n!==generation)return;
+  lens.putImageData(image,0,0);focus={ids,left,top};
+  text('lensNote','中心 ('+x+', '+y+') · 橙色为当前面')
+}
+function pixel(e,width,height){
+  const r=e.currentTarget.getBoundingClientRect();
+  return [Math.floor((e.clientX-r.left)*width/r.width),Math.floor((e.clientY-r.top)*height/r.height)]
+}
+$('plan').onclick=async e=>{
+  const [x,y]=pixel(e,w,h),n=++generation;
+  pauseSelection('正在定位');focus=null;
+  if(x<0||x>=w||y<0||y>=h){pauseSelection('范围外，请重新选面');return}
+  try{
+    const img=await tile(Math.floor(y/side)*cols+Math.floor(x/side));
+    if(n!==generation)return;
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+    const c=canvas.getContext('2d');c.drawImage(img,x%side,y%side,1,1,0,0,1,1);
+    const a=c.getImageData(0,0,1,1).data,id=a[0]+256*a[1]+65536*a[2];
+    if(id)select(id,false,[x,y]);
+    else {pauseSelection('边界或范围外，可在局部图中重新选面');await inspect(x,y,0,n)}
+  }catch(error){indexError(n)}
+};
+$('lens').onclick=e=>{
+  if(!focus)return;
+  const [x,y]=pixel(e,size,size);
+  if(x<0||y<0||x>=size||y>=size)return;
+  select(focus.ids[y*size+x],false,[focus.left+x,focus.top+y])
+};
+select(order[0]);
+function collectSamples(original,prior,decisions,rows){
+  // Preserve untouched coordinates, repetitions and order as source evidence.
+  const samples=original.filter(([id,x,y,v])=>decisions[id]===v).map(([id,x,y,v])=>[x,y,v]);
+  for(const [id,v] of Object.entries(decisions))if(prior[id]!==v)samples.push([rows[id][0],rows[id][1],v]);
+  return samples;
+}
+$('save').onclick=()=>{
+  const samples=collectSamples(data.original,data.known,known,row);
+  const out=JSON.stringify({source:data.source,owners:data.owners,samples},null,2);
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([out],{type:'application/json'}));a.download=isScope?'extension.json':'review.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);dirty=false;if(current)select(current)
+};
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+</script></html>

@@ -18,12 +18,53 @@ def matches(m,expected,name):
     if m.shape!=expected.shape or m.dtype!=expected.dtype or not np.array_equal(m,expected):
         raise ValueError(f"像素不符 · {name}")
 
+def route_inputs(shape,points,materials,clip):
+    h,w=shape
+    if clip is None:clip=(0,0,w,h)
+    if not isinstance(clip,(tuple,list)) or len(clip)!=4 or not all(type(v) is int for v in clip):
+        raise ValueError("校核范围需为整数像素")
+    x0,y0,x1,y1=clip
+    if not (0<=x0<x1<=w and 0<=y0<y1<=h):raise ValueError("校核范围无效")
+    if not isinstance(points,(list,tuple)) or not points or any(
+        not isinstance(pt,(list,tuple)) or len(pt)!=2 or not all(type(v) is int for v in pt)
+        or not (0<=pt[0]<w and 0<=pt[1]<h) for pt in points):
+        raise ValueError("校核点无效")
+    if not isinstance(materials,(list,tuple)) or not materials or any(
+        not isinstance(k,str) or k not in CODES for k in materials):
+        raise ValueError("无效校核材质")
+    return clip
+
+def legacy_clip(rule):
+    # Older audits interpreted an empty clip as the whole canvas and sliced with bools as integers.
+    clip=rule.get('clip')
+    if not clip:return None
+    if isinstance(clip,list):return [int(v) if type(v) is bool else v for v in clip]
+    return clip
+
+def validate_review(review,project,revision,legacy=False):
+    if (not isinstance(review,dict) or type(review.get('revision')) is not int or
+        review['revision']!=revision or review.get('projectId')!=project['projectId'] or
+        review.get('drawingDigest')!=project['drawingDigest']):
+        raise ValueError("底图验收与版本不匹配")
+    warnings=review.get('acknowledgedWarnings')
+    checks=review.get('checks')
+    if (not all(isinstance(review.get(k),str) and review[k].strip() for k in ('reviewer','visualReview')) or
+        not isinstance(warnings,list) or any(not isinstance(w,str) for w in warnings) or
+        set(warnings)!=set(project['sourceWarnings']) or not isinstance(checks,list) or not checks):
+        raise ValueError("需逐项登记来源例外、复核人、整图及局部核查意见和独立校核点")
+    has_route=False
+    for rule in checks:
+        if not isinstance(rule,dict) or not isinstance(rule.get('name'),str) or not rule['name'].strip():
+            raise ValueError("无效校核条件")
+        points,materials=rule.get('points'),rule.get('materials')
+        route_inputs(dimensions(project),points,materials,legacy_clip(rule) if legacy else rule.get('clip'))
+        if 'unknown' in materials:raise ValueError("审签校核不可采用未决材质")
+        has_route |= len({tuple(pt) for pt in points})>=2
+    if not has_route:raise ValueError("至少提供一段关键通路")
+
 def route_matches(codes,points,materials,clip=None):
     """A single point needs a lookup. A route needs 4-connectivity within the clip."""
-    h,w=codes.shape
-    x0,y0,x1,y1=clip or (0,0,w,h)
-    if not (0<=x0<x1<=w and 0<=y0<y1<=h):raise ValueError("校核范围无效")
-    if not points or any(not (0<=x<w and 0<=y<h) for x,y in points):raise ValueError("校核点无效")
+    x0,y0,x1,y1=route_inputs(codes.shape,points,materials,clip)
     values=[CODES[k] for k in materials]
     if any(not (x0<=x<x1 and y0<=y<y1) or codes[y,x] not in values for x,y in points):
         return False
@@ -98,14 +139,28 @@ def verify(root,folder,strict=True):
             matches(m,ref,k)
     # A supplied route must be continuous inside the requested union.
     change=read(folder/'decisions.json')
-    approved=change.get('record') if change.get('action')=='source-review' else None
-    tests=list(project.get('checks',[]))
-    if approved:
-        for extra in approved['checks']:
-            if extra not in tests:tests.append(extra)
-    failures=[r['name'] for r in tests if not route_matches(codes,r['points'],r['materials'],r.get('clip'))]
+    approved=False
+    stale_review=False
+    tests=[(rule,legacy_clip(rule) if strict else rule.get('clip')) for rule in project.get('checks',[])]
+    if change.get('action')=='source-review':
+        legacy=strict and 'reviewContract' not in change
+        if not legacy and (type(change.get('reviewContract')) is not int or change['reviewContract']!=1):
+            raise ValueError('不支持的审签记录版本')
+        record=change.get('record')
+        try:
+            validate_review(record,project,rev['revision']-1,legacy)
+        except ValueError:
+            if not legacy:raise
+            stale_review=True
+        else:
+            approved=True
+            for rule in record['checks']:
+                entry=(rule,legacy_clip(rule) if legacy else rule.get('clip'))
+                if entry not in tests:tests.append(entry)
+    failures=[r['name'] for r,clip in tests if not route_matches(codes,r['points'],r['materials'],clip)]
     total=int(np.count_nonzero(a))
     blockers=[] if approved else list(project["sourceWarnings"])+['尚未登记整图与局部目检']
+    if stale_review:blockers.append('历史审签记录需重新确认')
     if pending:blockers.append("有未确认的对象")
     if project.get("unmatched"):blockers.append("存在未定位的功能标注")
     if failures:blockers.append('关键点或通路校核未通过')

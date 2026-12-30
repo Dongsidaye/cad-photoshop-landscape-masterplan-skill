@@ -5,4 +5,5 @@ opencv-python-headless>=4.10,<6
 ezdxf>=1.4,<2
 Pillow>=10
 psd-tools==1.28.0
+scikit-learn>=1.4,<2
 pywin32>=306; sys_platform == "win32"

@@ -5,7 +5,7 @@ import argparse
 import uuid
 from pathlib import Path
 
-from _common import sha256_file, read_text_auto, run_accoreconsole, script_path, trust_lisp_directory, write_json
+from _common import bundled_lisp_commands, lisp_string, read_text_auto, run_accoreconsole, sha256_file, write_json
 
 
 def main() -> None:
@@ -23,15 +23,16 @@ def main() -> None:
     work.mkdir(parents=True, exist_ok=True)
     # Never bind an old TSV to a newly inspected drawing on a silent console failure.
     revision = sha256_file(dwg)
-    tsv = work / f"manifest-{uuid.uuid4().hex}.tsv"
-    lisp = Path(__file__).with_name("inspect_dwg.lsp")
-    scr = work / "inspect.scr"
+    token = uuid.uuid4().hex
+    tsv = work / f"manifest-{token}.tsv"
+    scr = work / f"inspect-{token}.scr"
+    tsv_argument = lisp_string(tsv.as_posix(), "inspection output path")
+    frame_argument = lisp_string(args.frame_layer, "frame layer")
     scr.write_text(
         "\n".join([
             "FILEDIA", "0", "CMDDIA", "0",
-            trust_lisp_directory(lisp),
-            f'(load "{script_path(lisp)}")',
-            f'(cpv2-inspect "{script_path(tsv)}" "{args.frame_layer}")',
+            *bundled_lisp_commands("inspect_dwg.lsp"),
+            f"(cpv2-inspect {tsv_argument} {frame_argument})",
             "_.QUIT", "_Y", "",
         ]),
         encoding="utf-8",

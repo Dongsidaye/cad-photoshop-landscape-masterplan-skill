@@ -4,9 +4,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
-from _common import sha256_file, run_accoreconsole, script_path, trust_lisp_directory
+from _common import bundled_lisp_commands, cad_script_argument, lisp_string, run_accoreconsole, sha256_file
 
 
 def choose_a1_media(names: list[str]) -> str:
@@ -22,7 +23,28 @@ def choose_a1_media(names: list[str]) -> str:
     return "ISO_full_bleed_A1_(841.00_x_594.00_MM)"
 
 
-def plot_pdf(manifest, output, args, isolate=None):
+@dataclass(frozen=True)
+class HatchIsolation:
+    layer: str
+    frame: str
+    styles: tuple[str, ...]
+
+    @classmethod
+    def from_manifest(cls, layer: str, frame: str, styles: list[str]) -> HatchIsolation:
+        if not isinstance(styles, list):
+            raise ValueError("Hatch styles must be a list")
+        return cls(cad_script_argument(layer, "Hatch source layer"),
+                   cad_script_argument(frame, "Hatch frame layer"),
+                   tuple(cad_script_argument(style, "Hatch style") for style in styles))
+
+    def command(self) -> str:
+        layer = lisp_string(self.layer, "Hatch source layer")
+        frame = lisp_string(self.frame, "Hatch frame layer")
+        styles = " ".join(lisp_string(style, "Hatch style") for style in self.styles)
+        return f"(cpv2-isolate-hatch-styles {layer} {frame} '({styles}))"
+
+
+def plot_pdf(manifest, output, args, isolate: HatchIsolation | None = None):
     """Keep native page geometry and freshness checks identical across all plots."""
     dwg = Path(manifest["dwg"])
     expected = getattr(args, "expected_dwg_sha256", None) or manifest.get("dwg_sha256")
@@ -30,19 +52,22 @@ def plot_pdf(manifest, output, args, isolate=None):
         raise RuntimeError("DWG changed after inspection; re-run the layer confirmation workflow before plotting")
     xmin, ymin, xmax, ymax = manifest["frame"]
     orientation = "L" if xmax - xmin >= ymax - ymin else "P"
-    media = choose_a1_media(manifest.get("pdf_media", []))
+    media = cad_script_argument(choose_a1_media(manifest.get("pdf_media", [])), "plot media")
+    device = cad_script_argument(args.device, "plot device")
+    plot_style = cad_script_argument(args.plot_style, "plot style")
+    output_argument = cad_script_argument(str(output), "plot output")
     output.parent.mkdir(parents=True, exist_ok=True)
-    prep = Path(__file__).with_name("prepare_plot.lsp")
-    helpers = [prep] + ([prep.with_name("plot_hard_hatches.lsp")] if isolate else [])
+    helpers = ["prepare_plot.lsp"]
+    if isolate is not None:
+        helpers.append("plot_hard_hatches.lsp")
     script = output.with_suffix(".plot.scr")
     lines = [
         "FILEDIA", "0", "CMDDIA", "0", "BACKGROUNDPLOT", "0", "TILEMODE", "1",
-        trust_lisp_directory(prep), *(f'(load "{script_path(p)}")' for p in helpers),
-        "(cpv2-prepare-plot)", *([isolate] if isolate else []),
-        "_.-PLOT", "_Y", "Model", args.device, media, "M", orientation, "N", "W",
-        f"{xmin},{ymin}", f"{xmax},{ymax}", "F", "C", "Y", args.plot_style,
-        "Y" if getattr(args,"plot_lineweights",False) else "N", "A", str(output), "Y", "Y",
-        *(["(cpv2-restore-hatch-styles)"] if isolate else []), "_.QUIT", "_Y", "",
+        *bundled_lisp_commands(*helpers), "(cpv2-prepare-plot)", *([isolate.command()] if isolate is not None else []),
+        "_.-PLOT", "_Y", "Model", device, media, "M", orientation, "N", "W",
+        f"{xmin},{ymin}", f"{xmax},{ymax}", "F", "C", "Y", plot_style,
+        "Y" if getattr(args,"plot_lineweights",False) else "N", "A", output_argument, "Y", "Y",
+        *(["(cpv2-restore-hatch-styles)"] if isolate is not None else []), "_.QUIT", "_Y", "",
     ]
     script.write_text("\n".join(lines) + "\n", encoding="utf-8")
     previous = output.stat().st_mtime_ns if output.exists() else None

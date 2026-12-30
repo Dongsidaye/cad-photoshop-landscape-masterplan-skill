@@ -7,8 +7,75 @@ from .functions import sport_faces,pools,yards
 from .source import separate,STRUCTURE
 from .common import draw,MATERIALS,pts
 from .geometry import polygons,polygon_patch,opening_faces,trim,neighbors,target
+from .surfaces import check_conflict, restore_strokes
 
-def solve(data):
+def structural_faces(data):
+    """Node once at CAD precision. The raster partition must also follow these exact rings."""
+    step=max(.001,.025*(data["width"]/3600))
+    paths={}
+    faces={}
+    for role in ('building','wall','water','shrub','lawn'):
+        paths[role]={}
+        faces[role]=polygons(data["roles"].get(role,[]),step,paths[role])
+    return faces,paths
+
+
+def closed_paving(entities,shape):
+    """Even-odd support from explicit closed path rings, never a gap closure."""
+    rings=[]
+    for e in entities:
+        p=e['points']
+        if len(p)>=3 and (e.get('closed') or p[0]==p[-1]):
+            rings.append(pts(p))
+            rings.extend(pts(r) for r in e.get('holes',[]) if len(r)>=3)
+    if not rings:
+        return None
+    return cv2.fillPoly(np.zeros(shape,np.uint8),rings,1)
+
+
+def competing_interiors(claims):
+    """Find cross-role interior collisions before any first-drawn winner can hide them.
+
+    A broad planting outline can contain smaller dedicated islands. Equal
+    outlines do not establish that parent relationship. Shared edges have
+    zero overlapping interior and never implicate the adjoining faces.
+    """
+    if len({role for role,p in claims})<2:
+        return
+    tree=sg.STRtree([p for role,p in claims])
+    for i,(role,p) in enumerate(claims):
+        for j in sorted(tree.query(p)):
+            if j<=i:
+                continue
+            other,q=claims[j]
+            if role==other or not p.relate_pattern(q,'T********'):
+                continue
+            if ((role=='lawn' and p.area>q.area and p.covers(q))
+                    or (other=='lawn' and q.area>p.area and q.covers(p))):
+                continue
+            for patch in sg.get_parts(p.intersection(q)):
+                if patch.area>0:
+                    yield sorted([role,other]),patch
+
+
+def paving_side(support, pixels, edge, lines, region, owner_roles, contact):
+    """The other side of every conflicting boundary must already have its own polygon."""
+    if support is None or cv2.countNonZero(cv2.bitwise_and(pixels,support))!=cv2.countNonZero(pixels):
+        return False
+    for role in ('water','building','lawn'):
+        if not contact[role]:
+            continue
+        shared=(edge!=0)&(lines[role][region]!=0)
+        if np.any(shared & (lines['kerb'][region]==0)):
+            return False
+        # The one-cell stencil compensates only for edge rasterisation.
+        other=cv2.dilate((owner_roles==STRUCTURE.index(role)).astype('u1'),np.ones((3,3),'u1'))
+        if np.any(shared & (other==0)):
+            return False
+    return True
+
+
+def solve(data, *, prepared=None):
     site,rings=target(data)
     roles=data["roles"]
     h,w=site.shape
@@ -27,13 +94,23 @@ def solve(data):
         s,m=polygon_patch(p,w,h)
         if s is None:return
         m &= site[s]>0
+        # A general ground polygon cannot erase an existing building, water or
+        # planting island. Only a located architectural opening may carve it.
+        if extra.get("role") != "opening":
+            m &= labels[s]==0
         if not m.any():return
         labels[s][m]=new(mat,reason,status,name,**extra)
     # True paired outlines retain an interior courtyard (no unconditional fill-holes).
-    for role in ('building','wall','water','lawn','shrub'):
-        es=roles.get(role,[])
-        plog=log["paths"][role]={}
-        faces=polygons(es,max(.001,.025*k),plog)
+    contours_by_role,log["paths"]=structural_faces(data) if prepared is None else prepared
+    claims=[]
+    for role,faces in contours_by_role.items():
+        if role=='lawn':
+            # A structured child can be nested in a broad landscape outline.
+            # Earlier solid, wet and shrub interiors remain protected.
+            for p,ids in sport_faces(roles,scale):
+                add_polygon(p,'court','塑胶场内有闭合比赛框及多条纵横发球线，外围缓冲区独立保留','review','羽毛球场',edgeIds=ids,role='sport')
+            for p,ids,ends in pools(roles,scale):
+                add_polygon(p,'water','同组水景构筑物双侧池壁，开口沿端部延伸，待核池缘','review','景观池',edgeIds=ids,virtualEnds=ends,role='rim')
         contours=set()
         for p in faces:
             if p.area<max(2,3*k*k):continue
@@ -56,11 +133,28 @@ def solve(data):
                     x<=e['points'][0][0]<=r and 0<e['points'][0][1]-b<max(15,175*k)),None)
                 if garage and b-y>1.3*(r-x) and p.area/p.envelope.area>.85:
                     mat,stat,reason='ramp','review','狭长轮廓正对地库出入口，疑似坡道'
+            claims.append((role,p))
             add_polygon(p,mat,reason,stat,role=role,band=round(band,3))
-    for p,ids in sport_faces(roles,scale):
-        add_polygon(p,'court','塑胶场内有闭合比赛框及多条纵横发球线，外围缓冲区独立保留','review','羽毛球场',edgeIds=ids,role='sport')
-    for p,ids,ends in pools(roles,scale):
-        add_polygon(p,'water','同组水景构筑物双侧池壁，开口沿端部延伸，待核池缘','review','景观池',edgeIds=ids,virtualEnds=ends,role='rim')
+    # Test pixel centres in the actual intersection. Rasterising an outline
+    # here would turn a coincident boundary into evidence against an entire face.
+    for pair,patch in competing_interiors(claims):
+        x,y,u,v=patch.bounds
+        x,u=max(0,int(np.floor(x))),min(w,int(np.ceil(u)))
+        y,v=max(0,int(np.floor(y))),min(h,int(np.ceil(v)))
+        if x>=u or y>=v:
+            continue
+        sg.prepare(patch)
+        index=None
+        for top in range(y,v,384):
+            bottom=min(top+384,v)
+            region=np.s_[top:bottom,x:u]
+            inside=sg.contains_xy(patch,np.arange(x,u)[None,:],np.arange(top,bottom)[:,None])
+            inside &= site[region]!=0
+            if inside.any():
+                if index is None:
+                    index=new('unknown','不同材质的独立闭合范围重叠，请核实边界或用途',
+                              'unknown',role='overlap',conflict='role_overlap',roles=pair)
+                labels[region][inside]=index
     # Critical child faces are carved out before determining parent material.
     children=[]
     for e,p,edges in opening_faces(data):
@@ -96,6 +190,12 @@ def solve(data):
         if 0<=x<w and 0<=y<h and regions[y,x]:
             tagged[int(regions[y,x])].append(e)
     lookup=np.zeros(n,np.int32)
+    paving=closed_paving(roles.get('kerb',()),site.shape) if roles.get('joint') else None
+    owners=np.zeros(len(objects)+1,np.uint8)
+    for obj in objects:
+        role=obj.get('role')
+        if role in ('water','building','lawn') and obj['material']==role:
+            owners[obj['index']]=STRUCTURE.index(role)
     minarea=max(5,round(13*k*k))
     small_count=0
     for j in range(1,n):
@@ -109,6 +209,16 @@ def solve(data):
         def hits(name):
             return int(cv2.countNonZero(cv2.bitwise_and(lines[name][sy,sx],edge)))
         counts={r:hits(r) for r in STRUCTURE[1:]}
+        # A lawn outline and kerb often trace the same side of a paved tile.
+        # Only count joints that do not coincide with that shared edge.
+        distinct_joint=0
+        shared_green=0
+        if counts['joint'] and counts['kerb']:
+            green=lines['lawn'][sy,sx]!=0
+            kerb=lines['kerb'][sy,sx]!=0
+            shared_green=int(np.count_nonzero(edge & green & kerb))
+            distinct_joint=int(np.count_nonzero(edge & (lines['joint'][sy,sx]!=0)
+                               & ~(green|kerb) & (lines['water'][sy,sx]==0) & (lines['building'][sy,sx]==0)))
         sport,track=(int(cv2.countNonZero(cv2.bitwise_and(lines[r][sy,sx],pixels))) for r in ('sport','track'))
         tags=sorted(set(t['text'] for t in tagged[j]))
         court=any(t in tags for t in ('庭院','主庭院'))
@@ -145,6 +255,9 @@ def solve(data):
             mat,why='wall','双侧墙体线形成窄带，局部端点待核'
         elif counts['shrub']>perimeter*.24:
             mat,why='shrub','绿篱边缘形成局部种植空间'
+        elif (lawn and shared_green==lawn and 2*distinct_joint>perimeter
+              and not (tags or sport or track or water or counts['shrub'] or counts['building'] or counts['wall'])):
+            mat,why='hard','绿边与路缘重合，其余过半轮廓由独立铺装分隔线形成，需核对道路连续性'
         elif lawn>perimeter*.23 and narrow>2.5*scale:
             mat='lawn' if narrow>7*scale else 'shrub'
             why='绿地边缘与形状支持种植，草灌比例待核'
@@ -164,22 +277,35 @@ def solve(data):
         else:
             mat,why='unknown','缺少可靠功能证据'
             status='unknown'
+        conflict=check_conflict(counts,perimeter,tags,scale)
+        supported=bool(paving is not None and (water or lawn or counts['building'])
+                       and not (tags or sport or track or counts['shrub'] or counts['wall'])
+                       and distinct_joint>=max(3,.2*perimeter)
+                       and paving_side(paving[sy,sx],pixels,edge,lines,(sy,sx),owners[labels[sy,sx]],counts))
+        if supported:
+            mat,status,why='hard','review','位于闭合铺装范围内，具有独立铺装分隔线，共边另一侧已有独立归属，需复核铺地材质'
+        elif conflict=='water_path' and mat in ('unknown','hard','water','lawn','shrub'):
+            # Contacts do not establish which side of a line is the water side.
+            mat,status,why='unknown','unknown','水岸与通路共用边界，需核对池壁、步道与绿地是否应拆面'
+        elif conflict=='kerb_only' and mat=='hard' and not (sport or track):
+            mat,status,why='unknown','unknown','孤立路缘无法确认通行方向，须查绿岛或硬地证据'
         name='私家庭院' if court and mat=='lawn' else None
         features=[round(v/perimeter,4)for v in counts.values()]+[round(sport/area,5),round(track/area,5),
              round(np.log1p(area/(scale*scale)),3),round(box,4),round(narrow/scale,3),int(court),int(car)]
         lookup[j]=new(mat,why,status,name,role="ground",tags=tags,features=features,edgePixels=counts,
-                     textIds=[e["id"]for e in tagged[j]],sportPixels=sport,trackPixels=track)
+                     textIds=[e["id"]for e in tagged[j]],sportPixels=sport,trackPixels=track,conflict=conflict,
+                     sharedGreen=shared_green,independentJoints=distinct_joint,closedPavingSide=supported)
     labels[free]=lookup[regions[free]]
     # Assign only raster stroke pixels and very small slivers by proximity.
     # A disconnected plot with no valid seeds is kept explicitly unresolved.
     missing=(site!=0)&(labels==0)
     if missing.any():
-        need=(labels==0).astype(np.uint8)
-        distance,nearest=cv2.distanceTransformWithLabels(need,cv2.DIST_L2,5,labelType=cv2.DIST_LABEL_PIXEL)
-        owners=np.zeros(int(nearest.max())+1,np.int32)
-        owners[nearest[labels>0]]=labels[labels>0]
-        ok=missing&(distance<=max(2.8,4*k))
-        labels[ok]=owners[nearest[ok]]
+        # Euclidean nearest neighbours can cross a gap between parcels, or reach
+        # through a courtyard hole. A four-neighbour path must stay in the site.
+        if labels.max()>65535:raise ValueError("对象数量超限，请检查结构层映射")
+        resolved,ties=restore_strokes(labels.astype(np.uint16),site!=0,int(np.ceil(max(2.8,4*k))))
+        labels[missing]=resolved[missing]
+        log["strokeTiePixels"]=int(ties.sum())
         orphan=(site!=0)&(labels==0)
         if orphan.any():labels[orphan]=new("unknown","线网密集或独立地块缺乏有效种子","unknown",role="gap")
     log["freeComponents"]=n-1

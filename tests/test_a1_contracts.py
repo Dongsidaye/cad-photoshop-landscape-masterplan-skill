@@ -32,6 +32,7 @@ class A1Contracts(unittest.TestCase):
         self.assertTrue(result[50,50])
         self.assertFalse(result[0,0])
 
+    @settings(deadline=None)  # Test geometric closure even on a cold SciPy import.
     @given(st.integers(0, 8))
     def test_repair_requires_an_interior(self, gap):
         a = np.zeros((200,200), bool)
@@ -52,15 +53,17 @@ class A1Contracts(unittest.TestCase):
             self.assertFalse(rp.classification_completed(p))
             p.write_bytes(b'\xff')
             self.assertFalse(rp.classification_completed(p))
-            lines = ['class=hard', f'requested={requested}', f'accepted={accepted}', 'completed=true']
+            rows = [f'region-{index:04d}={"accepted" if index < accepted else "rejected"};details'
+                    for index in range(requested)]
+            lines = ['class=hard', f'requested={requested}', *rows, f'accepted={accepted}', 'completed=true']
             def check(items):
                 p.write_text('\n'.join(items)+'\n', encoding='utf-8-sig' if bom else 'utf8')
                 return rp.classification_completed(p)
             self.assertTrue(check(lines))
             self.assertFalse(rp.classification_completed(p,p.stat().st_mtime+1))
             for bad in (lines[:-1], lines[-1:], ['class=lawn', *lines[1:]], lines+['fatal=error'],
-                        [*lines[:2], 'fatal=fail', *lines[2:]], [*lines[:2], 'accepted=-1',lines[3]],
-                        [*lines[:2], f'accepted={requested+1}', lines[3]], [*lines, lines[-1]]):
+                        [*lines[:2], 'fatal=fail', *lines[2:]], [*lines[:-2], 'accepted=-1', lines[-1]],
+                        [*lines[:-2], f'accepted={requested+1}', lines[-1]], [*lines, lines[-1]]):
                 self.assertFalse(check(bad), bad)
 
     @given(st.lists(st.sampled_from(['A','B','C']), max_size=15))

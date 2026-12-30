@@ -2,12 +2,13 @@ app.preferences.rulerUnits = Units.PIXELS;
 app.displayDialogs = DialogModes.NO;
 var spec = __CLASS_SPEC__;
 var doc = app.activeDocument;
+var reportLines = ['class=' + spec.className, 'requested=' + spec.regions.length];
 
 function writeFatalReport(message) {
     var fatal = new File(spec.reportPath);
     fatal.encoding = 'UTF-8';
     if (fatal.open('w')) {
-        fatal.write(['class=' + spec.className, 'requested=' + spec.regions.length, 'fatal=' + message].join('\n'));
+        fatal.write(reportLines.concat('fatal=' + String(message).replace(/\s+/g, ' ')).join('\n'));
         fatal.close();
     }
 }
@@ -47,17 +48,6 @@ function closeBounds(actual, expected, tolerance) {
     for (var i = 0; i < 4; i++) if (Math.abs(actual[i] - expected[i]) > tolerance) return false;
     return true;
 }
-function addMaskFromSelection(layer) {
-    doc.activeLayer = layer;
-    var desc = new ActionDescriptor();
-    desc.putClass(charIDToTypeID('Nw  '), charIDToTypeID('Chnl'));
-    var ref = new ActionReference();
-    ref.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Msk '));
-    desc.putReference(charIDToTypeID('At  '), ref);
-    desc.putEnumerated(charIDToTypeID('Usng'), charIDToTypeID('UsrM'), charIDToTypeID('RvlS'));
-    executeAction(charIDToTypeID('Mk  '), desc, DialogModes.NO);
-}
-__SHARED_JSX_load_transparency__
 function applyColorOverlay(layer, hex) {
     var c = color(hex).rgb;
     doc.activeLayer = layer;
@@ -96,11 +86,12 @@ var existingFill = findLayer(doc, spec.layerName);
 if (existingFill && existingFill.typename == 'ArtLayer') existingFill.remove();
 var fill = doc.artLayers.add();
 fill.name = spec.layerName;
-var reportLines = ['class=' + spec.className, 'requested=' + spec.regions.length];
-var acceptedCount = 0;
+var outcomes = {accepted: 0, rejected: 0, error: 0};
 app.purge(PurgeTarget.HISTORYCACHES);
 for (var p = 0; p < spec.regions.length; p++) {
     var region = spec.regions[p];
+    var outcome = 'rejected';
+    var details;
     try {
         var offsets = [[0,0], [0,-4], [0,4], [-4,0], [4,0], [0,-8], [0,8], [-8,0], [8,0]];
         var actual = null;
@@ -118,32 +109,26 @@ for (var p = 0; p < spec.regions.length; p++) {
                 break;
             }
         }
-        reportLines.push(region.id + '=' + (valid ? 'accepted' : 'rejected') + ';actual=' + (actual ? actual.join(',') : 'none') + ';expected=' + region.bounds_600dpi.join(',') + ';offset=' + chosenOffset.join(','));
+        details = 'actual=' + (actual ? actual.join(',') : 'none') + ';expected=' + region.bounds_600dpi.join(',') + ';offset=' + chosenOffset.join(',');
         if (valid) {
             doc.activeLayer = fill;
             if (spec.fillUnderlayExpandPx > 0) doc.selection.expand(spec.fillUnderlayExpandPx);
             doc.selection.fill(color('#FFFFFF'));
-            acceptedCount++;
-            if (acceptedCount % 10 == 0) app.purge(PurgeTarget.HISTORYCACHES);
+            outcome = 'accepted';
         }
     } catch (error) {
-        reportLines.push(region.id + '=error;' + error.message);
+        outcome = 'error';
+        details = String(error.message).replace(/\s+/g, ' ');
     }
+    outcomes[outcome]++;
+    reportLines.push(region.id + '=' + outcome + ';' + details);
+    if (outcome == 'accepted' && outcomes.accepted % 10 == 0) app.purge(PurgeTarget.HISTORYCACHES);
     try { doc.selection.deselect(); } catch (ignore) {}
 }
 app.purge(PurgeTarget.HISTORYCACHES);
-if (acceptedCount > 0 || spec.keepEmptyLayer) {
+if (outcomes.accepted > 0 || spec.keepEmptyLayer) {
     applyColorOverlay(fill, spec.color);
     fill.move(groupByName(spec.group), ElementPlacement.INSIDE);
-    if (spec.textureLayer) {
-        loadTransparency(fill);
-        var texture = findLayer(doc, spec.textureLayer);
-        if (texture) {
-            texture.visible = true;
-            texture.opacity = spec.textureOpacity || 45;
-            addMaskFromSelection(texture);
-        }
-    }
 } else {
     fill.remove();
 }
@@ -154,7 +139,9 @@ doc.save();
 var report = new File(spec.reportPath);
 report.encoding = 'UTF-8';
 if (report.open('w')) {
-    reportLines.push('accepted=' + acceptedCount);
+    reportLines.push('accepted=' + outcomes.accepted);
+    reportLines.push('rejected=' + outcomes.rejected);
+    reportLines.push('errors=' + outcomes.error);
     reportLines.push('completed=true');
     report.write(reportLines.join('\n'));
     report.close();

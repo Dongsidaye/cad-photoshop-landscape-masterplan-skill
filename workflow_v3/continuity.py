@@ -1,21 +1,18 @@
 """Create a checked, independent material project for export. The registered source stays immutable."""
 from collections import Counter
-import re
 import shutil
 import tempfile
 from projects import GATES, cv2, np, check, sha, verify, read, load, Path
 from studio.common import CODES, save, write, image_codes
 from studio.geometry import trim, neighbors
 from studio.project import make_revision, publish
+from studio.source import ignore_layer
 from planting import review_for, split_beds, validate
 
 # Old project files store the CAD annotation in 'name'. Never use all openings or all terraces.
 VOID_NAMES = {'外廊','下沉庭院','中空线','中空','中空区域','中空区'}
 SIDES = {'shrub':'灌木','lawn':'草坪','hard':'硬质铺地','rubber':'塑胶'}
 POLICY = '边色连续填充-v1'
-
-def ignore_layer(name):
-    return bool(re.search(r'中空(?:轮廓|边界|投影)?线|(?:^|[-_| ])中空$', name))
 
 def build_cad(source, root, frame, settings):
     """Ignore explicitly named void line layers before they become cuts or artwork."""

@@ -67,14 +67,15 @@ def main() -> None:
             safe_missing = []
             for name in missing:
                 detail = layer_details.get(name)
-                if detail and detail.get("frame_entity_count") == 0:
+                count = detail.get("frame_entity_count") if detail else None
+                if name != args.frame_layer and type(count) is int and count == 0:
                     safe_missing.append(name)
                 else:
                     unsafe_missing.append({"layer": name, "detail": detail})
             if unsafe_missing:
                 raise RuntimeError(f"Printable layers with possible frame content are absent from the master PDF OCG list for {role}: {unsafe_missing}")
             if not set(found).difference({args.frame_layer}):
-                skipped[role] = {"layers": layers, "reason": "No requested layer has printable entities inside 0000-tukuang", "omitted_layers": safe_missing}
+                skipped[role] = {"layers": layers, "reason": f"No requested layer has printable entities inside {args.frame_layer}", "omitted_layers": safe_missing}
                 continue
             pdf.save(output)
         outputs[role] = {

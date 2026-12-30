@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 
 import ezdxf
+from ezdxf.enums import InsertUnits
+from ezdxf.lldxf.const import DXF2000
 
 from .geometry import export_entities, find_frame, layer_state
 
@@ -93,6 +95,30 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def model_units(doc, pixels_per_wcs_unit):
+    """Record a DXF header declaration separately from the pixel transform."""
+    version = doc.loaded_dxfversion
+    supported = version is not None and version >= DXF2000
+    # ezdxf may create a default header or upgrade older DXF versions.
+    code = doc.header.get("$INSUNITS") if supported else None
+    if not supported:
+        status = "unsupportedVersion"
+    elif code is None:
+        status = "missing"
+    elif code == InsertUnits.Unitless:
+        status = "unitless"
+    elif code in set(InsertUnits):
+        status = "declared"
+    else:
+        status = "unknownCode"
+    return {
+        "source": "dxfHeader",
+        "status": status,
+        "insunits": code,
+        "pixelsPerWcsUnit": pixels_per_wcs_unit,
+    }
+
+
 def write_json(destination, header, entities, layer_rows, omitted):
     count = 0
     temporary = None
@@ -150,6 +176,7 @@ def extract(source, destination, width=3600, frame_layer=None, console=None, pre
                 "dxf_sha256": source_hash if dxf_file == source else sha256(dxf_file),
             },
             "transform": transform.metadata(),
+            "modelUnits": model_units(doc, transform.scale),
         }
         omitted = Counter()
         count = write_json(destination, header, export_entities(doc, layers, transform, omitted), layers, omitted)

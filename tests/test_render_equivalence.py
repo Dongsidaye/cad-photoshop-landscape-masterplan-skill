@@ -9,8 +9,9 @@ from render_js import load_template
 
 BASELINE = {
     'activate_magic_wand_helper_template.jsx': '48269dd81d71a0abf00441ff21c99d9b882e901fdb65b4a03128eb5f7db7d4e1',
-    'apply_classification_template.jsx': 'b56e7d6f9483d1b5965e2aa117f57702fc1f79b97acba1a0cc19877076261a06',
-    'apply_reference_styles_template.jsx': '3b9932cde313f32bc5f762cd3f85af4d61004f1abe194be2799a5b1028f3d0cd',
+    # Per-region outcomes and typed lookup are executed in test_a1_properties.
+    'apply_classification_template.jsx': 'ac858df198589d059d48eb3d6cb83efcc521619af03842a57c307047c518bab1',
+    'apply_reference_styles_template.jsx': '8bb306218dff71ba99ef044a225c2130aa4abf1be2af2cb1829992e3b8aa4324',
     'commit_magic_wand_selection_template.jsx': '28088cad68abb7adc5bbbe081fcf7a7691bb26d37819259fd1b22563e9b807a4',
     'diagnose_white_halo_template.jsx': '9add4fcced8d379c6f9bed544e0d0fb04a87308216c63a72dfa210930af76f09',
     'export_registration_preview_template.jsx': '595d8039f50af5104e24f7691e817139ba13aa52d02b45830532fd3815a3a304',

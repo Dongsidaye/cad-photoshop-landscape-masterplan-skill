@@ -104,11 +104,16 @@ def dashed_site_mask(line_mask, ndimage, np):
     boundary[-margin:, :] = False
     boundary[:, :margin] = False
     boundary[:, -margin:] = False
-    structure = ndimage.generate_binary_structure(2, 2)
-    frame_area = boundary.shape[0] * boundary.shape[1]
+    frame_area = boundary.size
+    radii = (2, 4, 8, 12, 16, 24, 32, 48)
+    # The temporary closing brush must not become a permanent belt of land.
+    # Pad first so that a parcel near the sheet edge is not eroded inward.
+    pad = max(radii) + 1
+    work = np.pad(boundary, pad)
     plausible = []
-    for radius in (2, 4, 8, 12, 16, 24, 32, 48):
-        joined = ndimage.binary_dilation(boundary, structure=structure, iterations=radius)
+    for radius in radii:
+        width = 2 * radius + 1
+        joined = ndimage.maximum_filter(work, size=width, mode="constant", cval=0)
         filled = ndimage.binary_fill_holes(joined)
         candidates, count = ndimage.label(filled, structure=ndimage.generate_binary_structure(2, 1))
         if not count:
@@ -118,11 +123,15 @@ def dashed_site_mask(line_mask, ndimage, np):
         for label_id in np.argsort(areas[1:])[::-1] + 1:
             if label_id not in interiors:
                 continue
-            ratio = float(areas[label_id]) / float(frame_area)
+            # Match the same square brush used for closing and measure the restored
+            # parcel, not the inflated area. True enclosure was checked above.
+            restored = ndimage.minimum_filter(candidates == label_id, size=width,
+                                               mode="constant", cval=0)[pad:-pad, pad:-pad]
+            ratio = float(restored.sum()) / float(frame_area)
             if 0.10 <= ratio <= 0.90:
                 # Components come from binary_fill_holes already. Avoid keeping
                 # eight full-resolution masks alive in an A1 job.
-                packed = np.packbits(candidates == int(label_id))
+                packed = np.packbits(restored)
                 plausible.append((packed, radius, ratio))
                 break
     # Do not accept the first merely plausible mask. Dashed outer boundaries

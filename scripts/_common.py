@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+import unicodedata
 import uuid
 from pathlib import Path
 
@@ -12,6 +13,14 @@ from pathlib import Path
 CLASSES = ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water")
 IMPORT_ROLES = ("building_first_floor", "texture_hard", "texture_runway", "texture_green", "texture_water", "magic_wand_helper")
 PIPELINE_REQUIRED_EXPORTS = {"select_all", "select_building", "select_hard", "select_green"}
+LISP_DIRECTORY = Path(__file__).resolve().parent
+# Digests of the released helpers after CRLF normalization. Update deliberately
+# with the corresponding bundled source change.
+LISP_DIGESTS = {
+    "inspect_dwg.lsp": "291a97aeae9a706ba7e9de419bb1f7d2090ea8d63b808b1a011907f6274c15e2",
+    "prepare_plot.lsp": "2820c49822727ee31bb00754fb97c568c40684ea9d7e9dd4309cc8b48a637c33",
+    "plot_hard_hatches.lsp": "03a7030c6b90fec4306584423f31be27db0255b1671230e482194dd0b6fd03ba",
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -58,13 +67,48 @@ def write_json(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def script_path(path: Path) -> str:
-    return str(path.resolve()).replace("\\", "/")
+def cad_script_argument(value: str, field: str) -> str:
+    if not isinstance(value, str) or any(
+        unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for char in value
+    ):
+        raise ValueError(f"Invalid AutoCAD script argument: {field}")
+    return value
 
 
-def trust_lisp_directory(path: Path) -> str:
-    directory = script_path(path.resolve().parent).replace('"', '\\"')
-    return f'(setvar "TRUSTEDPATHS" (strcat (getvar "TRUSTEDPATHS") ";{directory}"))'
+def lisp_string(value: str, field: str) -> str:
+    value = cad_script_argument(value, field).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{value}"'
+
+
+def bundled_lisp_commands(*names: str) -> tuple[str, ...]:
+    """Emit trusted-path setup and loads only for intact packaged CAD helpers."""
+    directory = LISP_DIRECTORY
+    try:
+        canonical = directory.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise RuntimeError("Bundled AutoLISP directory is unavailable") from error
+    if canonical != directory or not directory.is_dir():
+        raise RuntimeError("Bundled AutoLISP directory is not canonical")
+    value = cad_script_argument(directory.as_posix(), "bundled AutoLISP directory")
+    if (value.startswith("//") or any(char in value for char in ';*?"<>|\\')
+            or any(part.endswith((".", " ")) for part in directory.parts[1:])):
+        raise ValueError("Ambiguous bundled AutoLISP directory")
+    loads = []
+    for name in names:
+        if not isinstance(name, str) or name not in LISP_DIGESTS:
+            raise ValueError("Unknown bundled AutoLISP helper")
+        path = directory / name
+        try:
+            if path.is_symlink() or path.resolve(strict=True) != path or not path.is_file():
+                raise RuntimeError(f"Bundled AutoLISP helper is not a canonical file: {name}")
+            sha = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        except OSError as error:
+            raise RuntimeError(f"Bundled AutoLISP helper is unavailable: {name}") from error
+        if sha != LISP_DIGESTS[name]:
+            raise RuntimeError(f"Bundled AutoLISP integrity check failed: {name}")
+        loads.append(f"(load {lisp_string(path.as_posix(), 'bundled AutoLISP helper')})")
+    trusted_path = lisp_string(";" + value, "bundled AutoLISP directory")
+    return (f'(setvar "TRUSTEDPATHS" (strcat (getvar "TRUSTEDPATHS") {trusted_path}))', *loads)
 
 
 def decode_console(data: bytes) -> str:

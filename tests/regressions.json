@@ -1,0 +1,2297 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "trusted-lisp",
+      "title": "AutoLISP trusted paths",
+      "status": "mitigated",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "启用 SECURELOAD 且技能目录尚未受信。",
+      "impact": "控制台退出后可能没有生成清单。",
+      "cause": "随附 LISP 未被宿主加载。",
+      "mitigation": "在子进程保留既有 TRUSTEDPATHS 并附加随附目录，随后检查本次清单。",
+      "invariant": "生成的脚本仅扩充随附目录并加载解析后的文件，沉默退出时不提交清单。",
+      "counterexample": "使用图框 F，模拟控制台正常返回而不写 TSV。",
+      "limit": "模拟不验证真实控制台策略、签名或目录不可写。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_inspection_trusts_bundled_directory_and_requires_its_output"
+      ],
+      "audit_heading": "AutoLISP trusted paths"
+    },
+    {
+      "id": "source-dwg",
+      "title": "Source DWG mutation",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "CAD 命令修改打开的绘图并退出。",
+      "impact": "源 DWG 或版本指纹会改变。",
+      "cause": "直接打开原文件。",
+      "mitigation": "将工作副本放在同级目录并清理该副本。",
+      "invariant": "控制台写入的 DWG 与源文件不同，成功及进程返回失败后源字节不变。",
+      "counterexample": "令控制台把输入写成 changed 并返回非零退出码。",
+      "limit": "不验证真实 Xref 加载或宿主退出语义。",
+      "properties": [
+        "test_cad.Cad.test_console_only_operates_on_working_copy"
+      ],
+      "audit_heading": "Source DWG mutation"
+    },
+    {
+      "id": "empty-layer",
+      "title": "Empty or out-of-frame requested layers",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81",
+        "worktree"
+      ],
+      "trigger": "已确认源图层未出现在 PDF OCG。",
+      "impact": "可能漏掉真实绘图区内的线稿。",
+      "cause": "图层表存在与图框内有可打印对象被当成同一件事。",
+      "mitigation": "只允许显式整数零的非图框层缺失，并报告安全跳过。",
+      "invariant": "零对象可选角色可被跳过，未知、正数、布尔值、浮点零与图框缺失都必须拒绝。",
+      "counterexample": "请求一个框内计数为 1 的缺失层，另测试含实际图层但缺公共图框的 PDF。",
+      "limit": "计数真实性依赖 CAD 检查阶段。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_missing_pdf_layers_require_explicit_zero_frame_count"
+      ],
+      "audit_heading": "Empty or out-of-frame requested layers"
+    },
+    {
+      "id": "site-exterior",
+      "title": "Plot-frame exterior classified as landscape",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81",
+        "git:1912593",
+        "worktree"
+      ],
+      "trigger": "打印框包含闭合的邻地，邻地无语义证据。",
+      "impact": "邻地进入草坪回退。",
+      "cause": "闭合区域和图框不足以表达场地边界。",
+      "mitigation": "使用独立 site_boundary 掩膜并按面积重叠排除。",
+      "invariant": "加入地块角色后只保留场内矩形；轴对齐完整边界或局部短缺口修复后，掩膜恰与原矩形范围一致。",
+      "counterexample": "260×260 图上画 (25,25)–(191,204) 闭环；邻地矩形左边 x=220。旧的 48 像素扩张把邻地带入。",
+      "limit": "矩形属性限定轴对齐和至多三个像素短缺口；旋转图框、混合曲线、真实洼地和交叠判定仍需人工复核。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_closed_neighbor_is_excluded_when_site_role_exists",
+        "test_ledger_gaps.HistoricalCadGaps.test_closed_site_does_not_expand_to_nearby_off_site_land"
+      ],
+      "audit_heading": "Plot-frame exterior classified as landscape"
+    },
+    {
+      "id": "selection-leak",
+      "title": "Internal selection leakage",
+      "status": "mitigated",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:db003c7",
+        "git:f251f81"
+      ],
+      "trigger": "内部隔线断开，合并区不触图框。",
+      "impact": "一个类别可能覆盖两个设计面。",
+      "cause": "只用图边保护无法发现内部连通错误。",
+      "mitigation": "明确比较每笔宿主选区与预测边界，保持 CAD 封闭性复核。",
+      "invariant": "宿主报告边界超出容差时禁止向该区填色，四连通搜索服从完整障碍。",
+      "counterexample": "预期框 [1,1,10,10]，让内部合并产生 [1,1,90,10]。",
+      "limit": "共同辅助底稿已经合并、或不同形状恰好同框时仍须复核。",
+      "properties": [
+        "test_a1_properties.A1PhotoshopProperties.test_classification_jsx_reports_each_failed_fill_once",
+        "test_raster.Raster.test_wand_follows_fixed_seed_range_and_respects_barrier"
+      ],
+      "audit_heading": "1. Internal selection leakage"
+    },
+    {
+      "id": "pdf-optional-content",
+      "title": "PDF Optional Content compatibility",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:db003c7",
+        "git:f251f81"
+      ],
+      "trigger": "PDF 渲染器忽略 OCG 开关或自动应用可见性。",
+      "impact": "不相关线条进入辅助图并破坏选区。",
+      "cause": "默认可见性依赖 PDF 解释器实现。",
+      "mitigation": "明确写 ON/OFF 并删除 AS；宿主不兼容时使用同窗原生输出。",
+      "invariant": "ON/OFF 恰好分割本 PDF 的已知图层，所请求的未知图层可独立报告。",
+      "counterexample": "请求 B 和不存在的 D，源 OCG 为 A/B/C 并含 AS。",
+      "limit": "生成检查不读取 Photoshop 的实际 OCG 渲染结果。",
+      "properties": [
+        "test_a1_contracts.A1Contracts.test_optional_content_exact_partition"
+      ],
+      "audit_heading": "2. PDF Optional Content compatibility"
+    },
+    {
+      "id": "a1-resource",
+      "title": "A1 600 dpi resource pressure",
+      "status": "mitigated",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:db003c7",
+        "git:e6a374f"
+      ],
+      "trigger": "大型 PDF 或 PSD 操作超出 MCP 等待窗口。",
+      "impact": "重复执行写入或耗尽暂存盘。",
+      "cause": "传输超时可能先于宿主完成。",
+      "mitigation": "只提交一次并等待新产物。",
+      "invariant": "单次调用期间，旧标记被清除，超时后出现的新成功或失败标记按内容处理。",
+      "counterexample": "控制台创建标记后抛 TimeoutError，让标记分别为 ok 和 fatal=render。",
+      "limit": "未用真实大图测峰值内存、暂存空间或独立操作者再次运行的风险。",
+      "properties": [
+        "test_cad.Cad.test_timeout_never_resubmits"
+      ],
+      "audit_heading": "3. A1 600 dpi resource pressure"
+    },
+    {
+      "id": "solid-texture",
+      "title": "Solid CAD hatches in texture roles",
+      "status": "mitigated",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:db003c7",
+        "git:e6a374f"
+      ],
+      "trigger": "纹理图层内混入实心 Hatch。",
+      "impact": "Multiply 叠加可吞没材质层次。",
+      "cause": "按角色名匹配无法保证内容是细线纹理。",
+      "mitigation": "保留独立纹理层并应用低不透明度，允许排除源图层。",
+      "invariant": "每个已支持的纹理层与分类填色相互独立，最终摆放采用固定组和不透明度。",
+      "counterexample": "整面都含墨的通用水纹来图，脚本只授予该层 12% 不透明度。",
+      "limit": "低不透明度缓解表现，实际合成质量和异常 Hatch 内容需复核。",
+      "properties": [
+        "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
+      ],
+      "audit_heading": "4. Solid CAD hatches in texture roles"
+    },
+    {
+      "id": "semantic-alias-and-nested-site",
+      "title": "Open or duplicated semantic layers",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:1912593",
+        "git:8af70d5"
+      ],
+      "trigger": "全角与半角层名并存，首层位于 Xref，或内环先于断开的外环闭合。",
+      "impact": "线稿不齐或核心区留白。",
+      "cause": "单一名称无法表达所有别名，过早接受内环会选错闭合范围。",
+      "mitigation": "确认单保留全层清单，对批准的首层扩展等价 Xref，并按后段平台选择填洞后的外围。",
+      "invariant": "候选顺序不改变 opt-in 范围，合成虚线外环修复后包含内环。",
+      "counterexample": "同时放入全半角墙线、同名首层外参与排除层，再在更大虚线外环中加闭合内环。",
+      "limit": "真实开口和图纸语义保留人工判断，默认别名优先级不自动合并两套墙线。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_alias_inventory_remains_visible_for_explicit_review",
+        "test_a1_properties.A1CadProperties.test_first_floor_only_expands_supported_xrefs_on_explicit_opt_in",
+        "test_a1_properties.A1CadProperties.test_nested_site_mask_closes_larger_dashed_ring"
+      ],
+      "audit_heading": "5. Open or duplicated semantic layers"
+    },
+    {
+      "id": "clipboard-drift",
+      "title": "Clipboard-centering drift",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:db003c7",
+        "git:e6a374f"
+      ],
+      "trigger": "复制粘贴的两个透明 PDF 图层具有不同内容边界。",
+      "impact": "透明留白被独立居中，造成像素错位。",
+      "cause": "剪贴板以内容边界为基础摆放。",
+      "mitigation": "所有语义 PDF 保留共同图框，验证页面几何，使用跨文档直接 duplicate。",
+      "invariant": "在相同画布的模拟宿主中直接复制到目标；已对齐页面允许内容范围不同。",
+      "counterexample": "让稀疏图只有远离边缘的一条线，但与基底使用相同图框。",
+      "limit": "宿主真实 duplicate 与栅格配准结果需实际出图核对。",
+      "properties": [
+        "test_a1_contracts.A1Contracts.test_alignment_is_registration_and_page_geometry_not_ink",
+        "test_a1_properties.A1PhotoshopProperties.test_workspace_import_save_as_binds_the_active_psd"
+      ],
+      "audit_heading": "6. Clipboard-centering drift"
+    },
+    {
+      "id": "cross-class",
+      "title": "Cross-class evidence contamination",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "水景铺装命中普通铺装模式，或同一区域带有不同类别证据。",
+      "impact": "草坪或水体可能套用普通铺装。",
+      "cause": "角色匹配过宽且通用证据先于具体证据。",
+      "mitigation": "在普通铺装角色排除水景/水底，将证据按类别处理并规定顺序。",
+      "invariant": "匹配顺序不改变水景从硬质纹理排除的结果，合成图中强跑道证据优先于共存普通硬质证据。",
+      "counterexample": "把 1-水景铺装排版 和 1-铺装排版 放入同一层表。",
+      "limit": "优先级与阈值启发式仍会受混合语义和弱闭合影响。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_water_texture_names_do_not_enter_hard_roles",
+        "test_cad.Cad.test_semantic_precedence_and_registration"
+      ],
+      "audit_heading": "7. Cross-class evidence contamination"
+    },
+    {
+      "id": "raster-disagreement",
+      "title": "Analysis/Photoshop raster disagreement",
+      "status": "mitigated",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81",
+        "worktree"
+      ],
+      "trigger": "分析分辨率和宿主分辨率对细线产生不同连通域。",
+      "impact": "魔棒选择外部或合并区。",
+      "cause": "分辨率、抗锯齿和线宽影响连通判定。",
+      "mitigation": "生成统一闭合辅助图，执行前比较边界并逐区记录接受、拒绝或错误。",
+      "invariant": "越过边界容差的选择不填色并记为 rejected，填色异常单列 error。",
+      "counterexample": "混合 accepted、rejected、error，给中间区域返回过宽矩形并令第三个 fill 抛错。",
+      "limit": "宿主是模拟器，同框不同形状的差异未校验。",
+      "properties": [
+        "test_a1_properties.A1PhotoshopProperties.test_classification_jsx_reports_each_failed_fill_once"
+      ],
+      "audit_heading": "8. Analysis/Photoshop raster disagreement"
+    },
+    {
+      "id": "reference-pixels",
+      "title": "Reference PSD geometry contamination",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:db003c7",
+        "git:f251f81"
+      ],
+      "trigger": "源样式层包含旧稿像素、选区蒙版和偏移。",
+      "impact": "源图形遮挡新稿。",
+      "cause": "复制完整层会连同几何一起转移。",
+      "mitigation": "用 CpFX 和 PaFX 传递效果，另建空白模板。",
+      "invariant": "目标像素、蒙版和偏移不变，模板没有旧稿像素或蒙版。",
+      "counterexample": "参考像素 1、目标像素 121，同时带不同蒙版与偏移。",
+      "limit": "模拟验证发出的宿主动作及其约定。",
+      "properties": [
+        "test_ledger_gaps.HistoricalStyleGap.test_style_transfer_changes_effects_without_transplanting_geometry"
+      ],
+      "audit_heading": "9. Reference PSD geometry contamination"
+    },
+    {
+      "id": "lawn-shrub",
+      "title": "Lawn/shrub semantic collapse",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "草坪和灌木分别出现于同一张图。",
+      "impact": "失去两类独立样式和可编辑蒙版。",
+      "cause": "共用一个绿化角色、纹理和填色组。",
+      "mitigation": "分开 lawn/shrub 证据、类别和纹理层。",
+      "invariant": "合成闭合草坪和灌木各得各的区域，导出时分别保存相应层。",
+      "counterexample": "在同一张合成图中相邻矩形分别填以草坪和灌木图案。",
+      "limit": "弱证据与真实绘图表达仍需验收。",
+      "properties": [
+        "test_cad.Cad.test_semantic_precedence_and_registration",
+        "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
+      ],
+      "audit_heading": "10. Lawn/shrub semantic collapse"
+    },
+    {
+      "id": "baked-lineweights",
+      "title": "Baked AutoCAD lineweights",
+      "status": "mitigated",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81",
+        "git:d8edcde"
+      ],
+      "trigger": "原生打印启用了对象/CTB 线宽。",
+      "impact": "派生 PDF 的粗线不能通过调低不透明度恢复细线。",
+      "cause": "打印设置将线宽烘焙进每份 PDF。",
+      "mitigation": "默认关闭打印线宽，共用原生打印参数。",
+      "invariant": "默认主图和每档 Hatch 原生打印都在对应线宽提示回答 N。",
+      "counterexample": "使用非正方形图框绘制主 PDF 和三个 Hatch PDF，比较 4 段命令。",
+      "limit": "模拟验证参数，未采集宿主墨迹宽度。",
+      "properties": [
+        "test_cad.Cad.test_native_plots_use_same_window_and_reject_stale_pdf"
+      ],
+      "audit_heading": "11. Baked AutoCAD lineweights"
+    },
+    {
+      "id": "runway",
+      "title": "Runway misclassification",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "同一区域有跑道图案及普通硬地证据。",
+      "impact": "跑道拿到灰铺装。",
+      "cause": "通用硬地覆盖跑道语义。",
+      "mitigation": "先判定跑道，独立生成塑胶组。",
+      "invariant": "合成带内双证据产生 runway；纹理摆放进塑胶组。",
+      "counterexample": "在带跑道图案的闭合格同时放入硬质证据。",
+      "limit": "阈值稀疏的真实图案仍可能需要校审。",
+      "properties": [
+        "test_cad.Cad.test_semantic_precedence_and_registration",
+        "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
+      ],
+      "audit_heading": "12. Runway misclassification"
+    },
+    {
+      "id": "wide-boundaries",
+      "title": "Wide CAD boundary voids",
+      "status": "mitigated",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "CAD 几何本身有宽度，替换可见线稿后边界仍宽。",
+      "impact": "误诊对齐偏移，或粗暴扩张造成串色。",
+      "cause": "显示线稿、选区隔断与最终填色承担不同用途。",
+      "mitigation": "独立统一闭合辅助层、可见线稿和语义填色，要求隔断留待视觉复核。",
+      "invariant": "显示图上的宽线不能改变统一闭合图推导的区域和种子；实际选择跨越预测边界容差时不填色。",
+      "counterexample": "在显示图加一条 14 像素宽的横线跨过合成铺装面，但保持闭合辅助图内容不变。",
+      "limit": "历史 A1 测试不证明任意宽多段线可自动转中心线或无白边。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_wide_display_stroke_does_not_control_closure_or_seeds",
+        "test_a1_properties.A1PhotoshopProperties.test_classification_jsx_reports_each_failed_fill_once",
+        "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
+      ],
+      "audit_heading": "13. Wide CAD boundary voids"
+    },
+    {
+      "id": "hatch-guessed-tone",
+      "title": "Hatch-style color guessing",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "新增或重排同一图层的 Hatch style。",
+      "impact": "几何对齐但深浅反转。",
+      "cause": "用记录顺序分配材质。",
+      "mitigation": "使用图案、实心标志、样式键与显式单一归属。",
+      "invariant": "样式遍历顺序无关，重叠或缺少映射必须报错。",
+      "counterexample": "将 dark 同时映射给浅灰和深灰，再把 light 映射清空。",
+      "limit": "映射内容本身需要设计者确认。",
+      "properties": [
+        "test_cad.Cad.test_hatches_must_have_one_explicit_owner"
+      ],
+      "audit_heading": "14. Hatch-style color guessing"
+    },
+    {
+      "id": "physical-pdf-drift",
+      "title": "Object-isolated PDF drift",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81",
+        "git:e6a374f",
+        "git:d8edcde"
+      ],
+      "trigger": "按 Hatch 单独打印时改了窗口、纸张或图框。",
+      "impact": "遮罩与基底错位。",
+      "cause": "隔离流程独立维护打印参数，且生成记录曾不含公共图框层。",
+      "mitigation": "复用打印函数，记录源层与公共图框并比较页面几何。",
+      "invariant": "主图和各 Hatch 用相同窗口，共同图框有明示记录，MediaBox、CropBox 或旋转变化拒绝。",
+      "counterexample": "对任一主题图改 Rotate 为 90，或为物理 Hatch 使用非默认 frame 名称。",
+      "limit": "页框等同不能排除单个内容对象的移动。",
+      "properties": [
+        "test_cad.Cad.test_native_plots_use_same_window_and_reject_stale_pdf",
+        "test_a1_contracts.A1Contracts.test_physical_hatch_exports_keep_frame",
+        "test_a1_contracts.A1Contracts.test_alignment_is_registration_and_page_geometry_not_ink"
+      ],
+      "audit_heading": "15. Object-isolated PDF drift"
+    },
+    {
+      "id": "first-floor-alias",
+      "title": "Missing first-floor drawing layer",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81",
+        "git:1912593",
+        "git:8af70d5"
+      ],
+      "trigger": "缺规范首层名称但存在配置兼容别名，或首层在 Xref。",
+      "impact": "建筑标签遗漏或误叠其他楼层的图层。",
+      "cause": "泛匹配与忽略别名都会让确认结果不完备。",
+      "mitigation": "保留规范名优先级和显式别名，审查等价外参。",
+      "invariant": "规范名优先于受支持别名，外参扩展仅对批准的匹配层生效。",
+      "counterexample": "0-建筑首层缺失但 0-建筑信息 与 建筑说明 同时出现。",
+      "limit": "用户提供的默认配置还允许名称含建筑首层的显式规则，人工核对实际层内容。",
+      "properties": [
+        "test_cad.Cad.test_first_floor_exact_or_explicit_alias",
+        "test_a1_properties.A1CadProperties.test_first_floor_only_expands_supported_xrefs_on_explicit_opt_in"
+      ],
+      "audit_heading": "16. Missing first-floor drawing layer"
+    },
+    {
+      "id": "reference-resource",
+      "title": "Reference PSD memory exhaustion",
+      "status": "mitigated",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:e6a374f",
+        "worktree"
+      ],
+      "trigger": "在 A1 工作区完成分类后打开大型或损坏参考 PSD。",
+      "impact": "宿主失败，可能重做已完成的语义填色。",
+      "cause": "参考样式解析占用独立资源，错误可能晚于分类成功。",
+      "mitigation": "每类保存，恢复终稿前要求完整报告。",
+      "invariant": "满足完整报告门禁时只打开恢复工作区并走终稿步骤，超时保持单提交。",
+      "counterexample": "九类中把一个成功报告改为当前分类脚本之前的时间。",
+      "limit": "未验证真实 Photoshop 内存耗尽、重启或参考文档自动清理。",
+      "properties": [
+        "test_a1_properties.A1ReportProperties.test_finalize_only_opens_workspace_with_all_current_reports",
+        "test_cad.Cad.test_timeout_never_resubmits"
+      ],
+      "audit_heading": "17. Reference PSD memory exhaustion"
+    },
+    {
+      "id": "visual-gray-intent",
+      "title": "Visual three-gray semantic ambiguity",
+      "status": "open",
+      "scope": "data",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81",
+        "git:d8edcde"
+      ],
+      "trigger": "深色材料用稀疏大板花纹，浅色反而密集。",
+      "impact": "算法会稳定地给出错误设计明暗。",
+      "cause": "同一线条观测可来自不同的实际材质。",
+      "mitigation": "显式映射时优先使用已确认 CAD 样式；密度结果保留供复核。",
+      "invariant": "生成三档必须有三个不同分数；给定同一三档分数，排列变化不改变档位。",
+      "counterexample": "输入 20 个 0、一个 1、一个 2，再考虑两种互换的材质明暗设计。",
+      "limit": "数值确定性无法验证设计意图。",
+      "properties": [
+        "test_paving.TestPaving.test_three_shades_need_three_scores",
+        "test_a1_properties.A1CadProperties.test_three_distinct_texture_levels_are_stable_under_permutation"
+      ],
+      "audit_heading": "18. Visual three-gray semantic ambiguity",
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_equal_observations_cannot_identify_designer_intent",
+          "scope": "只证明相同观测无法区分两种不同意图。"
+        }
+      ]
+    },
+    {
+      "id": "stale-resume",
+      "title": "Stale resume reports",
+      "status": "mitigated",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:e6a374f",
+        "git:d8edcde",
+        "worktree"
+      ],
+      "trigger": "混用旧报告、失败报告或替换工作区。",
+      "impact": "跳过未填的语义面，终稿缺类。",
+      "cause": "曾只凭 accepted 总数确认，现有时间和内容检查仍不绑定工作区本体。",
+      "mitigation": "校验类型、逐区行、总量、错误和新鲜度，终稿恢复需全部类合格。",
+      "invariant": "缺类、旧时间、异常、缺逐区行都在打开宿主前阻断。",
+      "counterexample": "给 hard.txt 写 accepted=1 而不写逐区行，或把合法报告时间移到 JSX 之前。",
+      "limit": "完整新鲜报告仍不能证明相应工作区图层存在。",
+      "properties": [
+        "test_a1_contracts.A1Contracts.test_only_complete_same_class_reports_allow_resume",
+        "test_a1_properties.A1ReportProperties.test_finalize_only_opens_workspace_with_all_current_reports"
+      ],
+      "audit_heading": "19. Stale resume reports",
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_completed_is_weaker_than_success",
+          "scope": "只证明完成与成功是不同的布尔谓词。"
+        }
+      ]
+    },
+    {
+      "id": "lisp-trust-integrity",
+      "title": "Trusted AutoLISP directory injection",
+      "status": "mitigated",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:f251f81"
+      ],
+      "trigger": "操作系统允许改变将由宿主信任的随附目录。",
+      "impact": "宿主可能执行经过改动的文件。",
+      "cause": "路径范围限制无法认证文件内容。",
+      "mitigation": "调用控制台之前核对内置目录、文件类型及指定辅助脚本的内容摘要，拒绝链接、控制字符与目录歧义。",
+      "invariant": "仅允许规范目录下的已知脚本且内容摘要一致。规范化 LF 与 CRLF 后比较。字符串分隔符需转义。",
+      "counterexample": "安全复核场景用可写的测试安装目录检验目录权限假设，不在宿主运行任何替代 LISP。",
+      "limit": "未实施代码签名。检测假定验证代码、摘要和安装目录受控，无法防止检查后文件被替换。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_inspection_trusts_bundled_directory_and_requires_its_output",
+        "test_lisp_integrity.LispIntegrity.test_altered_or_missing_helper_rejected_before_console_start",
+        "test_lisp_integrity.LispIntegrity.test_bundled_helpers_allow_lf_and_crlf_in_the_canonical_directory",
+        "test_lisp_integrity.LispIntegrity.test_link_to_identical_helper_is_refused",
+        "test_lisp_integrity.LispIntegrity.test_lisp_strings_quote_printable_delimiters",
+        "test_lisp_integrity.LispIntegrity.test_only_named_helper_in_unambiguous_canonical_directory_can_be_trusted",
+        "test_lisp_integrity.LispIntegrity.test_script_control_characters_fail_before_any_console_call"
+      ],
+      "audit_heading": "20. Trusted AutoLISP directory injection"
+    },
+    {
+      "id": "sparse-ink-registration",
+      "title": "Aggregate ink-bounds false alignment failure",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:e6a374f"
+      ],
+      "trigger": "同坐标的两个 PDF 一份墨迹稀疏。",
+      "impact": "被误拒并诱发手工挪层。",
+      "cause": "以总体非透明像素范围替代配准元数据。",
+      "mitigation": "校验共同图框与页面几何、等画布直接复制，墨迹边界只写诊断。",
+      "invariant": "内容线段原点改变且页面一致时通过；改配准元数据则拒绝。",
+      "counterexample": "令一层额外有靠近边缘的线，再将其 CropBox 左边界移动一单位。",
+      "limit": "合成 PDF 和模拟复制不能替代实际宿主像素对叠。",
+      "properties": [
+        "test_a1_contracts.A1Contracts.test_alignment_is_registration_and_page_geometry_not_ink",
+        "test_a1_properties.A1PhotoshopProperties.test_workspace_import_save_as_binds_the_active_psd"
+      ],
+      "audit_heading": "21. Aggregate ink-bounds false alignment failure"
+    },
+    {
+      "id": "texture-rollback",
+      "title": "Texture-mask transaction rollback",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:e6a374f",
+        "worktree"
+      ],
+      "trigger": "Photoshop 不支持对指定纹理层执行 Mk 或最终定位纹理失败。",
+      "impact": "已完成的填色和报告一起丢失。",
+      "cause": "可选纹理与必需填色在同一保存事务。",
+      "mitigation": "先保存并报告语义填色，再最终放置已隔离纹理层。",
+      "invariant": "失败注入不让分类访问纹理 Mk，最终摆放异常时已保存分类结果可保留。",
+      "counterexample": "模拟两片选区，其中一片接受，令纹理 mask 命令不可用或 move 抛错。",
+      "limit": "模拟器不验证真实 PSD 重新开启和操作历史。",
+      "properties": [
+        "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
+      ],
+      "audit_heading": "22. Texture-mask transaction rollback"
+    },
+    {
+      "id": "style-hierarchy",
+      "title": "Reference PSD hierarchy drift",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:e6a374f",
+        "git:1912593",
+        "worktree"
+      ],
+      "trigger": "生成版参考 PSD 将样式移到隐藏库，原路径缺失。",
+      "impact": "魔棒计算后所有样式寻址失败，或错误匹配同名组。",
+      "cause": "只支持原始路径、或接受任一同名前缀。",
+      "mitigation": "优先唯一原路径 ArtLayer，然后匹配精确模板名，最后唯一前缀。",
+      "invariant": "层次重排不改变唯一择优结果，二义性不任取。",
+      "counterexample": "加入同名 LayerSet、一个旧版前缀候选和一个精确隐藏模板。",
+      "limit": "主要检查查找语义，宿主复杂数据需继续验收。",
+      "properties": [
+        "test_a1_properties.A1PhotoshopProperties.test_style_lookup_respects_type_specificity_and_uniqueness",
+        "test_psd_contracts.PSDContracts.test_light_labels_strength_phase_and_order",
+        "test_psd_contracts.PSDContracts.test_removing_any_embedded_pattern_is_detected"
+      ],
+      "audit_heading": "23. Reference PSD hierarchy drift"
+    },
+    {
+      "id": "workspace-save-copy",
+      "title": "Save-as-copy workspace trap",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "references/adversarial-review.md",
+        "git:1912593",
+        "git:8af70d5"
+      ],
+      "trigger": "无路径的新工作区先另存副本，后续分类调用 save。",
+      "impact": "照片工作区存在于磁盘，内存工作区却无法保存。",
+      "cause": "asCopy=true 不绑定文档路径。",
+      "mitigation": "最后的辅助导入以 asCopy=false 保存到主工作区。",
+      "invariant": "模拟新工作区保存后绑定目标路径并保持活动，未要求保存时没有隐式绑定。",
+      "counterexample": "生成名为 方案.psd 的新工作区，导入统一魔棒辅助并设 saveWorkspace=true。",
+      "limit": "实际宿主保存提示和磁盘行为未覆盖。",
+      "properties": [
+        "test_a1_properties.A1PhotoshopProperties.test_workspace_import_save_as_binds_the_active_psd"
+      ],
+      "audit_heading": "24. Save-as-copy workspace trap"
+    },
+    {
+      "id": "layer-confirmation",
+      "title": "DWG 导出前缺少明确确认",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "git:7d69b00"
+      ],
+      "trigger": "用户没有传入确认参数即运行 CAD 流程。",
+      "impact": "未审查的图层被导出。",
+      "cause": "检查、生成确认单和出图曾无可检验的门禁。",
+      "mitigation": "确认前只运行检查、角色解析和确认单生成。",
+      "invariant": "绘图脚本调用在确认之前不可达。",
+      "counterexample": "带自定义图框及确认单路径，省略 --confirm-layer-plan。",
+      "limit": "调度检查对下游脚本使用替身。",
+      "properties": [
+        "test_ledger_gaps.HistoricalCadGaps.test_unconfirmed_run_stops_before_plotting",
+        "test_a1_contracts.A1Contracts.test_unique_existing"
+      ]
+    },
+    {
+      "id": "layer-revision",
+      "title": "旧版 CAD 确认沿用至新 DWG",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:f251f81",
+        "git:d8edcde"
+      ],
+      "trigger": "检查之后保存 DWG，或手工删除同一版本中的必需角色。",
+      "impact": "输出与批准版本或角色不一致。",
+      "cause": "只根据路径或文件存在判断。",
+      "mitigation": "校验源的摘要、已审批版本与强制角色。",
+      "invariant": "被确认 DWG 变化，或者必需角色被停用，都无法生成确认结果。",
+      "counterexample": "审批后给 synthetic DWG 追加一个 !，或停用 select_all。",
+      "limit": "文件摘要在检查点核对，未复刻宿主编辑时序。",
+      "properties": [
+        "test_a1_contracts.A1Contracts.test_dwg_revision_and_mandatory_exports",
+        "test_v3_contracts.Contracts.test_review_digest_mismatch"
+      ]
+    },
+    {
+      "id": "shifted-site-plateau",
+      "title": "核心区停留在第一个内环平台",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:1912593",
+        "git:8af70d5"
+      ],
+      "trigger": "虚线外圈在已闭合内圈之后才闭合。",
+      "impact": "外环中的核心区未参与分析。",
+      "cause": "此前稳定判定接受早期小平台。",
+      "mitigation": "最后一个明显跳升之后找首个稳定平台。",
+      "invariant": "有提前小平台再跳升至大平台时返回大平台首候选。",
+      "counterexample": "给出 0.21、0.212、0.58、0.586 的按半径覆盖率，再用带虚线外环的图复查。",
+      "limit": "局部闭环连接长开线、真实孔洞与复杂边界仍需核验。",
+      "properties": [
+        "test_a1_properties.A1CadProperties.test_site_area_plateau_after_opening_outer_parcel",
+        "test_a1_properties.A1CadProperties.test_nested_site_mask_closes_larger_dashed_ring"
+      ]
+    },
+    {
+      "id": "largest-interior",
+      "title": "将最大空白区域误当页外",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d8edcde"
+      ],
+      "trigger": "大闭合建筑或水体占图面的大多数。",
+      "impact": "封闭内部失去分类或反选外部。",
+      "cause": "用面积最大判定外部。",
+      "mitigation": "排除接触裁边的组件。",
+      "invariant": "内区面积超过外区仍被选中，边缘仍被排除。",
+      "counterexample": "100×100 图中在距离图边 4 像素处画大矩形。",
+      "limit": "只验证轮廓闭合的合成样例。",
+      "properties": [
+        "test_a1_contracts.A1Contracts.test_enclosed_can_be_larger_than_outside"
+      ]
+    },
+    {
+      "id": "open-line-site",
+      "title": "无内区的开放画线被当成地块",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d8edcde"
+      ],
+      "trigger": "单条长线经反复膨胀达到面积阈值。",
+      "impact": "项目面积被虚构，外区进入填色。",
+      "cause": "仅看组件面积，未检查是否实际包围内部。",
+      "mitigation": "要求填孔新增的内部像素属于候选组件。",
+      "invariant": "可修复短缝闭环的掩膜包含中心；只保留一条开放边时拒绝。",
+      "counterexample": "把带 0–8 px 缺口的合成闭环其余三条边移除。",
+      "limit": "复杂开闭线相连仍受启发式判定限制。",
+      "properties": [
+        "test_a1_contracts.A1Contracts.test_repair_requires_an_interior"
+      ]
+    },
+    {
+      "id": "unrecorded-inspection",
+      "title": "控制台沉默时复用历史清单",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "git:d8edcde",
+        "worktree"
+      ],
+      "trigger": "已有 manifest.tsv，当前控制台无预期输出，或两个检查交错。",
+      "impact": "把旧图层、旧图框绑到新 DWG 版本。",
+      "cause": "临时清单和脚本复用同一路径，或没有核对检查前后版本。",
+      "mitigation": "按调用建唯一临时输出并核对检查前后摘要。",
+      "invariant": "每次只解析本次 TSV，源在检查中变化则拒绝提交。",
+      "counterexample": "在新图旁留一份旧 TSV，控制台返回但不写本次 TSV。",
+      "limit": "宿主由替身产生不同的 TSV，未执行真实 CAD。",
+      "properties": [
+        "test_historical_properties.HistoricalInspectionProperties.test_only_result_for_current_draw_revision_can_be_published",
+        "test_historical_properties.HistoricalInspectionProperties.test_overlapping_inspections_cannot_bind_another_drawings_layers"
+      ]
+    },
+    {
+      "id": "stale-native-plot",
+      "title": "失败打印沿用已有 PDF",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "git:d8edcde"
+      ],
+      "trigger": "路径上存在非空旧 PDF，本次原生打印没有更新文件。",
+      "impact": "过期底稿进入同坐标工作流。",
+      "cause": "输出判断仅检查存在性。",
+      "mitigation": "比较文件大小与修改时间。",
+      "invariant": "当前原生输出必须非空且修改时间发生变化。",
+      "counterexample": "先成功写出合成 PDF，再模拟控制台沉默而保留旧文件。",
+      "limit": "修改时间不是内容版本绑定；不验证异常宿主伪造时间或内容。",
+      "properties": [
+        "test_cad.Cad.test_native_plots_use_same_window_and_reject_stale_pdf"
+      ]
+    },
+    {
+      "id": "three-gray-empty",
+      "title": "密度分组出现缺档",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d8edcde",
+        "worktree"
+      ],
+      "trigger": "分数高度偏斜，分位点重合导致空类。",
+      "impact": "一档材质没有导出，或两档被同名覆盖。",
+      "cause": "按位置取初始中心遇到重复分数，迭代没有处理空档。",
+      "mitigation": "校验独立分数个数和非空档，必要时重置合法中心。",
+      "invariant": "三种不同分数得到三档顺序稳定的结果，低于三种不同分数返回失败。",
+      "counterexample": "输入 [0]×20 加 [1,2]。",
+      "limit": "只证明数值划分，不验证实际配色。",
+      "properties": [
+        "test_paving.TestPaving.test_three_shades_need_three_scores",
+        "test_a1_properties.A1CadProperties.test_three_distinct_texture_levels_are_stable_under_permutation",
+        "test_paving.TestPaving.test_fast_partition_matches_scipy",
+        "test_paving.TestPaving.test_scoring_and_preview"
+      ]
+    },
+    {
+      "id": "three-gray-summary",
+      "title": "汇总漏三档铺装、混淆拒绝与执行错误",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:1912593",
+        "git:8af70d5",
+        "worktree"
+      ],
+      "trigger": "只存在浅、中、深三者中的部分报告，或填写失败。",
+      "impact": "汇总显示完整，无法寻址失败区。",
+      "cause": "报告固定列举通用硬地，历史格式只给 accepted。",
+      "mitigation": "完整识别三灰或旧通用格式，逐区记录与总数互证。",
+      "invariant": "三灰报告要么同时出现并完整，要么没有三灰区，拒绝与执行错误总数分别计算。",
+      "counterexample": "只留下 hard_light 与几类有效报告，再加一个 error 区。",
+      "limit": "旧格式还能读，旧格式不能提供未写出的运行诊断。",
+      "properties": [
+        "test_a1_properties.A1ReportProperties.test_summary_exposes_missing_shades_and_keeps_operational_errors",
+        "test_a1_properties.A1ReportProperties.test_one_region_one_outcome_and_errors_block_resume"
+      ]
+    },
+    {
+      "id": "ps-unsaved-documents",
+      "title": "预检历史关闭未保存文档",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "git:8af70d5"
+      ],
+      "trigger": "宿主已有用户文档，启动新任务或恢复任务。",
+      "impact": "未保存内容丢失。",
+      "cause": "旧入口调用无保存关闭脚本以取得空会话。",
+      "mitigation": "以只读预检拒绝工作区，首次及恢复 JSX 也检查。",
+      "invariant": "宿主有任意已打开文档时，这三个脚本不执行 close/add/open。",
+      "counterexample": "用已有 1–9 个文档的 Photoshop 对象替身运行脚本。",
+      "limit": "手工直接运行仓库遗留的独立关闭脚本仍会执行其原始行为。",
+      "properties": [
+        "test_a1_properties.A1PhotoshopProperties.test_preflight_and_workspace_scripts_cannot_close_open_documents"
+      ]
+    },
+    {
+      "id": "optional-import-submitted",
+      "title": "可选 PDF 缺失阻断 A1",
+      "status": "fixed",
+      "scope": "host-simulation",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "图层未获批准或框内计数为零，首层或纹理 PDF 缺失。",
+      "impact": "没有可选图层也无法完成新工作区。",
+      "cause": "驱动程序提交所有可选 JSX，空路径的 JSX 会故意退出。",
+      "mitigation": "只提交有效可选输入，最后必需的统一选区助手负责保存。",
+      "invariant": "任意可选子集按原序处理，空值可跳过，缺助手和无效路径类型在触达宿主前拒绝。",
+      "counterexample": "令 pdfs 为空、helper 为有效路径；再把 helper 删掉。",
+      "limit": "测试只验证入口调度，真实 PDF/宿主检查在后续。",
+      "properties": [
+        "test_ledger_gaps.HistoricalRunnerGaps.test_optional_pdf_imports_are_only_submitted_when_available",
+        "test_ledger_gaps.HistoricalRunnerGaps.test_invalid_import_job_fails_before_opening_photoshop"
+      ]
+    },
+    {
+      "id": "installer-local-edit",
+      "title": "多端安装冲突可能覆盖自定义版本",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:4728607"
+      ],
+      "trigger": "四个安装目标中的任一个已有带本地编辑的 SKILL.md。",
+      "impact": "覆盖本地编辑或只更新部分目标。",
+      "cause": "未先全量检查目标冲突。",
+      "mitigation": "先检查所有目标，再进入写入阶段。",
+      "invariant": "任一目标有冲突则全部保留原样。",
+      "counterexample": "为任一客户端生成现存 SKILL.md 字节内容，随后安装 all。",
+      "limit": "只覆盖正常文件和现有目录，写入阶段的系统故障另有边界。",
+      "properties": [
+        "test_publish.Publish.test_conflicts_never_clobber_local_edits"
+      ]
+    },
+    {
+      "id": "installer-package-path",
+      "title": "安装清单指向无效或非规范文件",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:4728607",
+        "worktree"
+      ],
+      "trigger": "清单混入重复、相对上级、绝对或不存在条目。",
+      "impact": "复制超出包范围，或在安装中途失败。",
+      "cause": "原安装清单解析主要按行拼接。",
+      "mitigation": "校验规范路径和包内必须存在的文件，再组装安装包。",
+      "invariant": "不合规清单在安装前拒绝，规范文件可按原路径安装。",
+      "counterexample": "把合成包清单改成包含 ../outside 或不存在条目。",
+      "limit": "测试使用合成包，未运行四个客户端。",
+      "properties": [
+        "test_historical_properties.HistoricalInstallerProperties.test_only_canonical_existing_package_files_can_be_installed"
+      ]
+    },
+    {
+      "id": "installer-target-preflight",
+      "title": "第二目标非法导致首个目标部分发布",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "批量安装首个目标可写，后一个目标的父路径被普通文件占据。",
+      "impact": "批量安装半完成。",
+      "cause": "仅在实际复制时才发现后续路径冲突。",
+      "mitigation": "先校验全部目标的父路径。",
+      "invariant": "任一父路径不合法时 check 及实际安装都拒绝，首个目标保持未写。",
+      "counterexample": "生成第二目标所需的嵌套目录并用文件占据一层。",
+      "limit": "未模拟通过预检后并发篡改或断电。",
+      "properties": [
+        "test_historical_properties.HistoricalInstallerProperties.test_invalid_second_install_directory_blocks_first_publication"
+      ]
+    },
+    {
+      "id": "planting-transaction",
+      "title": "种植带部分提交",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d8edcde"
+      ],
+      "trigger": "第三块种植带面积或蒙版校验失败。",
+      "impact": "前两块已写入，重试与原始输入不一致。",
+      "cause": "遍历中边校验边改标签和记录。",
+      "mitigation": "先构建全部候选，再一起提交。",
+      "invariant": "任一块失败则标签与对象记录均不变，成功只写合格局部。",
+      "counterexample": "只把第三块候选的 bedPixels 设成真实面积减一。",
+      "limit": "测试使用合成几何和门头保护。",
+      "properties": [
+        "test_beds.Beds.test_beds_are_local_and_all_or_nothing"
+      ]
+    },
+    {
+      "id": "batch-revision",
+      "title": "批量发布使用最后一个作业目录",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d8edcde"
+      ],
+      "trigger": "同一批次先安排衍生项目，再处理样式模板/色板。",
+      "impact": "项目复制时寻找无关目录，终稿不完整。",
+      "cause": "将循环变量作为后续发布的共享状态。",
+      "mitigation": "每个作业保存独立输入版本路径。",
+      "invariant": "项目、模板和色板任意顺序均只向项目复制对应 seal。",
+      "counterexample": "按 project、template、swatches 排序，只有第一项带版本目录。",
+      "limit": "验证批量绑定，文件内容评价使用替身。",
+      "properties": [
+        "test_publish.Publish.test_each_job_keeps_its_revision"
+      ]
+    },
+    {
+      "id": "reserved-output-name",
+      "title": "允许 Windows 保留设备名或校审产物重名",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d8edcde"
+      ],
+      "trigger": "在非 Windows 环境检查 Windows 输出路径，或把校审辅助文件名当项目名。",
+      "impact": "输出失败或覆盖校审图。",
+      "cause": "名称校验曾依赖当前操作系统。",
+      "mitigation": "采用 Windows 名称规则与独立的校审保留名。",
+      "invariant": "设备名和校审保留名均拒绝，英文字母大小写不改变结果。",
+      "counterexample": "使用 NUL、CON 或 Stage 作为发布名。",
+      "limit": "检查名称验证入口，未在各文件系统实际创建保留名。",
+      "properties": [
+        "test_publish.Publish.test_reserved_names"
+      ]
+    },
+    {
+      "id": "invalid-hollow-role",
+      "title": "中空投影线被当成切割边或展示图",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:005fe65",
+        "worktree"
+      ],
+      "trigger": "有中空命名投影线，尤其从外参获得了显式角色。",
+      "impact": "非实体线制造额外地面分区或遗留在成图。",
+      "cause": "仅一条 CAD 入口过滤中空，公共语义角色存在旁路。",
+      "mitigation": "公共角色入口先过滤明确命名中空，连续性入口复用规则。",
+      "invariant": "映射为 kerb、wall 或 detail 的中空线也不进入结构和展示层。",
+      "counterexample": "使用 xref 外参中的中空线段，将其强制映射为 kerb，与真实路缘一起送入。",
+      "limit": "名称明确时才排除，语义不明确的线需人工判断。",
+      "properties": [
+        "test_ledger_gaps.HistoricalSurfaceGaps.test_hollow_drawing_layer_stays_out_of_geometry_even_when_mapped"
+      ]
+    },
+    {
+      "id": "void-edge-votes",
+      "title": "孔洞边界按对象个数而非共享边长归属",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:005fe65"
+      ],
+      "trigger": "同一种邻接材质被拆成多个相邻对象，或两个材质边长并列。",
+      "impact": "仅调整对象拆分即可改变孔洞材质。",
+      "cause": "按邻接对象逐个判决而未汇总材料接触长度。",
+      "mitigation": "按材料合计共享边长，只接受严格多数，保留人工判断。",
+      "invariant": "邻接细分和排序不改变结果，并列或已人工处理时保持原判断。",
+      "counterexample": "把 6 像素草坪接触分成两条 3，另有 5 像素硬地接触。",
+      "limit": "邻接边判决无法推断真实功能。",
+      "properties": [
+        "test_v3_contracts.Contracts.test_shared_length_fragmentation_and_order",
+        "test_v3_contracts.Contracts.test_ties_and_manual_decisions",
+        "test_beds.Beds.test_neighbors_count_shared_edges_once"
+      ],
+      "proofs": [
+        {
+          "test": "test_proofs.Proofs.test_fragmentation_preserves_decision",
+          "scope": "只证明边长可加且同材料拆分保持判决。"
+        },
+        {
+          "test": "test_proofs.Proofs.test_strict_majority_is_unique",
+          "scope": "只证明非负接触长度上的严格多数唯一。"
+        }
+      ]
+    },
+    {
+      "id": "protected-erase",
+      "title": "白边清理擦入保护区",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:005fe65",
+        "git:d8edcde"
+      ],
+      "trigger": "孔洞填色的邻域有墙体或非当前对象的像素。",
+      "impact": "墙体或其他对象被清掉。",
+      "cause": "清理候选只按像素位置生成，缺保护与归属掩膜。",
+      "mitigation": "使用局部所有者并裁掉结构保护区域。",
+      "invariant": "给定任意墙体位置，擦除区域不触其保护邻域，选择不包含异主像素。",
+      "counterexample": "在待填对象中放一个墙体像素，或一个属于另一个对象的像素。",
+      "limit": "不证明保护图覆盖了真实 CAD 全部结构。",
+      "properties": [
+        "test_v3_contracts.Contracts.test_erase_never_touches_wall",
+        "test_v3_contracts.Contracts.test_selection_is_subset_of_owner"
+      ],
+      "proofs": [
+        {
+          "test": "test_proofs.Proofs.test_erase_cannot_enter_protected_or_unselected_areas",
+          "scope": "集合交在抽象模型中排除保护及未选区域。"
+        }
+      ]
+    },
+    {
+      "id": "bounded-route",
+      "title": "检查点都正确但路线绕场外",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:005fe65",
+        "git:d8edcde",
+        "worktree"
+      ],
+      "trigger": "硬地探针本身正确，但指定范围内被分隔，只能经范围外绕行。",
+      "impact": "审计将不通误判为通过。",
+      "cause": "在整图上计算四连通或只使用材料点。",
+      "mitigation": "在限制框内检查四连通，保留有效材料列表。",
+      "invariant": "只有限制框内有连接缺口时路线才通过。",
+      "counterexample": "图中央增加贯穿限制范围的草坪隔断，图顶仍允许绕行。",
+      "limit": "证明仅限于声明的路径和材料，未声明区域仍可存在缺陷。",
+      "properties": [
+        "test_review_properties.ReviewProperties.test_route_must_survive_inside_its_clip",
+        "test_raster.Raster.test_local_connectivity"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_point_checks_are_not_a_path_certificate",
+          "scope": "提供探针匹配而路径不通的抽象反例。"
+        },
+        {
+          "test": "test_proofs.Proofs.test_clipping_preserves_grid_edges",
+          "scope": "只描述裁剪前后同框内的四邻接等价。"
+        }
+      ]
+    },
+    {
+      "id": "human-review-protection",
+      "title": "模型覆盖人工分割或人工未知材质",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "人工分割对象后再次运行建议，或一个对象被人工标成未知。",
+      "impact": "边界和人工选择被模型写回覆盖。",
+      "cause": "建议入口把人工记录当成未审对象。",
+      "mitigation": "人工子对象和人工未知保留保护标识，未审对象仍可提出建议。",
+      "invariant": "分割前后像素守恒，被明确锁定的子对象保持人工标签。",
+      "counterexample": "对宽度 16 的人工拆分两半写入冲突模型建议。",
+      "limit": "只验证当前入口、包含旧格式识别；未检验各项目手写附档。",
+      "properties": [
+        "test_review_properties.ReviewProperties.test_human_split_conserves_pixels_and_protects_both_children",
+        "test_review_properties.ReviewProperties.test_model_cannot_replace_manual_unknown_or_legacy_split",
+        "test_review_properties.ReviewProperties.test_real_proposals_remain_possible_until_manual_review"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_new_paint_cannot_overwrite_a_protected_face",
+          "scope": "只证明使用保护谓词的抽象更新规则。"
+        }
+      ]
+    },
+    {
+      "id": "review-release",
+      "title": "签发记录形状或版本不足仍发布",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "审查记录带错类型、重复点、空 clip，或对象仍待审。",
+      "impact": "未经确认的版本被当成成品发布。",
+      "cause": "用先前计算的审计结果或宽松签名字段判定。",
+      "mitigation": "严格验证记录，从封存的当前内容重新计算。",
+      "invariant": "畸形记录不创建版本；有效记录也只有检查通过且没有待审对象时允许签发。",
+      "counterexample": "将 revision 设为 true，或改为空 clip；另测合法签发记录加失败路线。",
+      "limit": "检查的覆盖范围仍由提交的审查合同决定。",
+      "properties": [
+        "test_review_properties.ReviewProperties.test_malformed_signoff_never_publishes_child_revision",
+        "test_review_properties.ReviewProperties.test_release_requires_signed_current_revision_and_passing_checks",
+        "test_review_properties.ReviewProperties.test_legacy_seal_remains_readable_under_reverification",
+        "test_surface_invariants.SurfaceInvariants.test_no_unreviewed_or_incomplete_output_is_approved"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_accounting_does_not_allow_approval_by_display",
+          "scope": "仅约束模型化的签发谓词。"
+        }
+      ]
+    },
+    {
+      "id": "cad-registration",
+      "title": "代数可逆矩阵误给图框可信声明",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "有可逆矩阵，但单位轴非正交、方向反转、或缺图框对象元数据。",
+      "impact": "CAD 到像素看似对齐却没有原生图框证据。",
+      "cause": "把变换可逆当充分配准条件。",
+      "mitigation": "校验轴方向和尺度，并单独声明图框来源核对状态。",
+      "invariant": "畸形矩阵被拒绝，缺图框来源保留明确警告。",
+      "counterexample": "保留两个非零向量的可逆矩阵，同时删掉 frame_entity。",
+      "limit": "测试采用合成图框和 CAD 投影，不验证实图选错图框。",
+      "properties": [
+        "test_review_properties.FrameProperties.test_drawing_frame_claim_requires_frame_source_metadata",
+        "test_review_properties.FrameProperties.test_algebraic_invertibility_does_not_validate_frame",
+        "test_review_properties.FrameProperties.test_registered_pixels_match_native_cad_projection",
+        "test_surface_invariants.SurfaceInvariants.test_cad_transform_round_trip"
+      ]
+    },
+    {
+      "id": "domain-fill",
+      "title": "地表颜色扩展跳过隔离带或改写功能面",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "一个待绘种子与外界间仅有单像素禁区，或者待填位置属于功能对象。",
+      "impact": "显示层侵入不应影响的区或误着色。",
+      "cause": "全图最近种子或距离膨胀没有显式合法域。",
+      "mitigation": "在合法域上按四连通逐步传播并保护非地表功能。",
+      "invariant": "任意测试步长无法跨单像素隔断，功能对象保持原标签。",
+      "counterexample": "在种子和目标的整列之间放一像素宽禁止通行带。",
+      "limit": "生成范围和步长有限，抽象证明只覆盖图的结构关系。",
+      "properties": [
+        "test_surface_invariants.SurfaceInvariants.test_no_seed_can_jump_a_one_pixel_gap",
+        "test_surface_invariants.SurfaceInvariants.test_void_policy_does_not_rewrite_functional_objects",
+        "test_surface_invariants.SurfaceInvariants.test_domain_geodesic_fill_matches_independent_bfs",
+        "test_surface_invariants.SurfaceInvariants.test_unreachable_strokes_distinguish_paper_from_missing"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_more_barriers_only_refine_reachability",
+          "scope": "只证明删边不会创造可达路径。"
+        }
+      ]
+    },
+    {
+      "id": "hidden-truth",
+      "title": "验证真值泄入地表推断",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "同一 CAD 观测以不同隐藏标签验证。",
+      "impact": "用测试标签污染实际输出，造成虚假的命中率。",
+      "cause": "分类器可能直接或间接摄入评分目标。",
+      "mitigation": "限缩输入，审核真值只供后验验证。",
+      "invariant": "改变不在合法证据视野内的标签不改变结构归属和预测输出。",
+      "counterexample": "保持地表线网和审定输入，换一组隐藏标注重放。",
+      "limit": "验证只对当前规定的数据接口和生成场景成立。",
+      "properties": [
+        "test_surface_invariants.SurfaceInvariants.test_no_influence_from_hidden_truth",
+        "test_surface_invariants.SurfaceInvariants.test_presentation_and_order_cannot_change_structural_ownership",
+        "test_surface_invariants.SurfaceInvariants.test_perimeter_and_inner_samples_are_stable_with_cosmetic_lines"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_group_evidence_is_unchanged_by_validation_labels",
+          "scope": "只证明不读取标签的抽象证据计算保持不变。"
+        }
+      ]
+    },
+    {
+      "id": "architecture-white",
+      "title": "主建筑和门头白底口径混用",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "输出中建筑与门头给的是旧材质外观，或独立参照缺失。",
+      "impact": "白底、投影和建筑线稿无法独立审查。",
+      "cause": "材质约定依赖历史效果和旧文件，审核与导出模式混用。",
+      "mitigation": "默认单独白底规范，兼容模式有明确契约，独立核对门头与效果层。",
+      "invariant": "图层转换保存掩膜并拒绝默认模式恢复旧颜色、效果、标签、不透明度或顺序。",
+      "counterexample": "保留源建筑效果并将默认白底 RGB 改为旧色，检查验证拒绝。",
+      "limit": "离线规范和产物检查，无真实 Photoshop 出图。",
+      "properties": [
+        "test_architecture_style.ArchitectureArtworkProperties.test_default_and_legacy_preserve_masks_effects_and_independent_proofs",
+        "test_architecture_style.ArchitectureArtworkProperties.test_manifest_rejects_old_appearance_reintroduced_in_default_mode",
+        "test_architecture_style.ArchitectureProperties.test_white_base_and_distinct_line_weights",
+        "test_architecture_style.ArchitectureProperties.test_gate_proof_independent_of_legacy_white_files"
+      ]
+    },
+    {
+      "id": "surface-component-count",
+      "title": "补面统计按总面积掩盖组件越域与错归属",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "多个相同大小合成白片有部分紧邻统计域外，或交换两个对象面积保持总和。",
+      "impact": "补面归入错误对象，总像素看似正确。",
+      "cause": "只用总量验证，忽略逐组件和逐对象元数据。",
+      "mitigation": "分别核验合法域、补面组件面积与实际归属表。",
+      "invariant": "允许的组件逐一入账，重复运行无新增；交换个体面积而总面积不变也拒绝。",
+      "counterexample": "两个隔离的补面，其中一个邻接范围外，再互换两块统计面积。",
+      "limit": "面积核算不是设计真实分布的证明。",
+      "properties": [
+        "test_boundary_proofs.WorkflowWitnesses.test_each_accepted_component_is_counted_once_and_scope_cannot_add_fills",
+        "test_boundary_proofs.WorkflowWitnesses.test_sample_area_requires_the_exact_owner_counts"
+      ],
+      "proofs": [
+        {
+          "test": "test_boundary_proofs.BoundaryProofs.test_local_fill_limit_does_not_bound_total_filled_area",
+          "scope": "给出逐组件上限并不能限制总补面量的反例。"
+        }
+      ]
+    },
+    {
+      "id": "semantic-precedence",
+      "title": "大范围绿地覆盖内部构筑物或场地",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "草坪外圈包含小型独立对象。",
+      "impact": "建筑、池岸、灌木或球场失去独立表达。",
+      "cause": "后画的整面可以覆盖已有归属，反向排序又可能盖住局部结构。",
+      "mitigation": "实体先占位，独立球场与池壁候选先于普通绿地，候选标记待核。",
+      "invariant": "在声明的角色优先级下，普通绿地仅能填补空位。",
+      "counterexample": "草坪内嵌灌木，或场地中再嵌建筑。",
+      "limit": "冲突实体的真实优先级仍需设计确认，带明确定位的开口另行处理。",
+      "properties": [
+        "test_surface_invariants.SurfaceInvariants.test_large_green_face_does_not_swallow_building_pool_or_shrubs",
+        "test_registered.HierarchyProperties.test_structured_children_precede_broad_green_but_not_buildings"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_new_paint_cannot_overwrite_a_protected_face",
+          "scope": "模型限定保护位已知且仅写空位。"
+        }
+      ]
+    },
+    {
+      "id": "shared-kerb",
+      "title": "绿边被当作两侧都种植",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "路缘与草坪边界描在同一侧。",
+      "impact": "铺地变成植带并截断通路。",
+      "cause": "按接触长度计算时，多种线索来自同一条边。",
+      "mitigation": "区分共边和独立分隔线，过半独立铺装分隔只给待复核硬地。",
+      "invariant": "单独路缘无法认证铺装，共边的重复描线不能作为独立分隔。",
+      "counterexample": "草坪右边同时绘制路缘，其右有三边铺装分隔。",
+      "limit": "无语义证据的绿岛和硬岛仍可能同形。",
+      "properties": [
+        "test_surface_invariants.SurfaceInvariants.test_a_kerb_alone_does_not_certify_or_imply_a_hard_island",
+        "test_registered.HierarchyProperties.test_shared_lawn_kerb_never_outvotes_an_independent_paving_perimeter"
+      ]
+    },
+    {
+      "id": "shore-side",
+      "title": "岸边通路与水面没有区分左右侧",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "池壁、铺装轮廓和绿边相邻。",
+      "impact": "池岸步道被当作水面、灌木或整段未决。",
+      "cause": "线的接触计数不能标明对象的内外。",
+      "mitigation": "用显式闭合铺装、独立分隔和另一侧已有归属共同判断，留待复核。",
+      "invariant": "必须同时有铺装支持和独立对象才能解除特定岸边歧义。",
+      "counterexample": "打开池岸、删掉铺装分隔或在铺装里留洞，原候选不得据此改为硬地。",
+      "limit": "跨层重复轮廓、矛盾图例及无闭合证据仍可能需要拆面。",
+      "properties": [
+        "test_registered.HierarchyProperties.test_paving_beside_a_pool_needs_closed_support_joints_and_an_independent_other_side",
+        "test_surface_invariants.SurfaceInvariants.test_mixed_shore_requires_local_resolution"
+      ]
+    },
+    {
+      "id": "noded-raster",
+      "title": "改变图宽后整面误报混材",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "端点接近半像素，组网精度与原始折线取整不同。",
+      "impact": "少数边缘格使整片草地撤为未决。",
+      "cause": "分面使用原始线，几何填充使用组网后的环。",
+      "mitigation": "复用组网环和原始笔画的并集作切线，输出线稿仍用原线。",
+      "invariant": "所选结构角色的原始边与规范环均不得成为自由内部。",
+      "counterexample": "偶数横坐标加 0.5001 的闭合矩形在不同精度上分别舍入到相邻像素。",
+      "limit": "斜线、窄缝和子像素岛的拓扑不保证在所有分辨率相同。",
+      "properties": [
+        "test_registered.HierarchyProperties.test_subpixel_noding_cannot_turn_a_ring_fringe_into_mixed_lawn",
+        "test_surface_invariants.SurfaceInvariants.test_a_new_barrier_may_split_never_merge"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_more_barriers_only_refine_reachability",
+          "scope": "固定栅格中增加障碍不增加可达性。"
+        }
+      ]
+    },
+    {
+      "id": "source-snapshot",
+      "title": "文件变化或位深错配导致样本错用",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "同路径输入在加载中或加载后被改变。",
+      "impact": "样本摘要对应的几何与实际预测分离。",
+      "cause": "只读映射仍会看到磁盘修改，默认格式转换可能掩盖错位。",
+      "mitigation": "验证单通道、位深、尺寸及内容变化，内存数组与文件分离。",
+      "invariant": "后续文件改动不能改变已加载的拷贝，拒绝未对齐的输入。",
+      "counterexample": "对原 NPY 重新写值，或用同尺寸 RGB、16 位蒙版替代。",
+      "limit": "摘要前后相同并非跨进程强制锁，也无法证明不同文件来自同一张底图。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_input_arrays_are_detached_and_precision_is_never_guessed"
+      ]
+    },
+    {
+      "id": "sample-replay",
+      "title": "旧分面或新图例重用样本",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "阈值、统计域、证据、单位、材质字典或几何改变。",
+      "impact": "同一坐标被赋予新含义，旧决策覆盖新材料。",
+      "cause": "单独保存坐标无法证明坐标所属实体。",
+      "mitigation": "绑定输入、图例、结构配置和归属图，并在同面投票冲突时拒绝发布。",
+      "invariant": "相同有效决定重复应用幂等，单独改变展示线或标题不重写分区。",
+      "counterexample": "图例 1 从草改为铺装，或阈值变动但分区字节恰好相同。",
+      "limit": "绑定不能证明配准正确，也不能使一个点代表混合面。",
+      "properties": [
+        "test_surface_invariants.SurfaceInvariants.test_cad_role_digest_and_coordinates_separate_appearance_from_provenance",
+        "test_surface_invariants.SurfaceInvariants.test_replay_is_idempotent_and_rejects_revision_drift_or_conflicting_votes",
+        "test_registered.RegisteredPipeline.test_material_meaning_and_domain_bind_review_but_display_ink_does_not",
+        "test_registered.RegisteredPipeline.test_registered_rerun_preserves_sampled_interiors_and_all_artifacts"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_review_is_idempotent_when_bound_and_unambiguous",
+          "scope": "固定来源、归属和无冲突观察。"
+        },
+        {
+          "test": "test_boundary_proofs.BoundaryProofs.test_one_sample_per_face_cannot_certify_homogeneous_truth",
+          "scope": "同一采样值可对应两个不同的面内真值。"
+        }
+      ]
+    },
+    {
+      "id": "sample-download",
+      "title": "网页下载把已有样点挪到推荐位置",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "已有样本点不在推荐内点，或者同面有多个相同观察。",
+      "impact": "复核来源坐标和重复观察被丢失。",
+      "cause": "导出时按面号重新分配内点。",
+      "mitigation": "保留未修改的采样顺序、重复和坐标，只有新决定才使用推荐内点。",
+      "invariant": "未编辑时导出的样本序列逐项相同，撤回时移除对应面。",
+      "counterexample": "同一面两个坐标及一条重复记录。",
+      "limit": "不保存编辑历史，样本修改需重算。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_review_download_preserves_original_samples_until_edited"
+      ]
+    },
+    {
+      "id": "thumbnail-pick",
+      "title": "缩略图选到相邻地面",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "彩平被缩小或包含大编号。",
+      "impact": "本应点在绿岛的样本落到铺装。",
+      "cause": "显示坐标和归属索引采用不同采样或位深不足。",
+      "mitigation": "用同一像素中心取样，独立三通道无损编码面号。",
+      "invariant": "解码返回原网格相应中心格的面号，越过 24 位拒绝。",
+      "counterexample": "宽高无法整除时取样，面号跨过 65535。",
+      "limit": "小于显示像素的面可能不可直接点到，可用队列定位。",
+      "properties": [
+        "test_registered.RegisteredSemantics.test_preview_index_is_the_registered_cell_centre_not_a_nearest_face"
+      ]
+    },
+    {
+      "id": "incomplete-vocabulary",
+      "title": "少量样本否决已有 CAD 建议",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "第一轮采样只含草地和建筑，图上还存在水和铺地。",
+      "impact": "水面、道路消失或大量地面重新未决。",
+      "cause": "把分类器未见类别理解为负证据。",
+      "mitigation": "保留有效 CAD 和已给样本，缺少必采类别时暂停其余模型外推。",
+      "invariant": "已绑定观察不受建议改变，缺失类别不能推翻独立 CAD，混面优先核对。",
+      "counterexample": "训练集中只有两个类别，向第三类输入时必然只能给出前两类。",
+      "limit": "必采集合和 CAD 建议自身需要核实，缺类保护不对抗错误样本。",
+      "properties": [
+        "test_registered.RegisteredSemantics.test_incomplete_samples_never_erase_unseen_cad_classes",
+        "test_registered.RegisteredSemantics.test_missing_required_class_and_model_ties_block_only_inference",
+        "test_surface_invariants.SurfaceInvariants.test_empty_or_single_label_bank_cannot_force_unseen_surfaces",
+        "test_surface_invariants.SurfaceInvariants.test_ties_are_representation_independent_and_pending"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_bound_sample_is_immutable_even_when_cad_disagrees",
+          "scope": "决策表达式中标记面优先。"
+        },
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_missing_classes_abstain_only_without_usable_surface_evidence",
+          "scope": "假设 CAD 混面不同时给均匀建议。"
+        },
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_priority_is_stable_and_unseen_hints_are_not_model_conflicts",
+          "scope": "固定队列，保留同优先级原有次序。"
+        }
+      ]
+    },
+    {
+      "id": "review-sampling",
+      "title": "面积排序漏看小水体，单看稀有线索延误建筑",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "短预算内候选线索覆盖范围悬殊。",
+      "impact": "同一批样本可能漏掉整类地面。",
+      "cause": "最大面积与最稀有图层都不能代表完整项目。",
+      "mitigation": "稀有与大范围提示轮换，明确要求的类别不完整时保留未决。",
+      "invariant": "提示只改变队列，不改变几何、赋色和既有样本。",
+      "counterexample": "一个水景排版面和多面建筑首层并存，另有数个单面提示。",
+      "limit": "无法保证未知项目在固定次数内发现所有类别，提示不代表正确标签。",
+      "properties": [
+        "test_registered.RegisteredSemantics.test_review_signals_prioritise_rare_interiors_without_assigning_a_class",
+        "test_registered.RegisteredSemantics.test_widespread_cue_gets_a_turn_before_rare_queue_exhaustion",
+        "test_registered.RegisteredSemantics.test_cosmetic_review_cue_changes_priority_but_not_segmentation_or_output"
+      ]
+    },
+    {
+      "id": "display-bridge",
+      "title": "等距显示颜色假接通",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "两种材质同时抵达线上的格点。",
+      "impact": "检查误报断路已修复。",
+      "cause": "把用于显示的稳定编号当作连续性证据。",
+      "mitigation": "使用限制框内的四邻域，排除等距格、越界、补缝和未决。",
+      "invariant": "参与连通的每一步都需有效且无争议，至少两个不同端点。",
+      "counterexample": "两条同色路端之间的唯一格同时邻接另一种材质。",
+      "limit": "图面连通不代表已有通行宽度或可施工。",
+      "properties": [
+        "test_registered.RegisteredSemantics.test_display_tie_must_not_count_as_a_confirmed_route",
+        "test_registered.RegisteredPipeline.test_registered_rerun_preserves_sampled_interiors_and_all_artifacts"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_disputed_route_matches_every_small_grid_and_needs_complete_mask",
+          "scope": "穷举 2×3 三态网格和独立路径，声明争议蒙版完整为前提。"
+        }
+      ]
+    },
+    {
+      "id": "conflict-provenance",
+      "title": "同色争议来源借线稿绕行",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "有争议的面与相邻有效面采用相同颜色。",
+      "impact": "争议面扩出去的像素依旧被当作通路。",
+      "cause": "只屏蔽面内像素，颜色相同又没有颜色平票。",
+      "mitigation": "第二次按来源是否争议传播，任一最近来源有争议就排除。",
+      "invariant": "有效路径不能使用由最近争议来源贡献的线像素。",
+      "counterexample": "两行七列，底行两个端点，唯一可达中段由上行争议源供色。",
+      "limit": "固定域和跳数的四邻传播，不保证输入的争议清单完整。",
+      "properties": [
+        "test_registered.RegisteredSemantics.test_same_colour_disputed_seeds_cannot_bridge_a_gap"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_wavefront_tie_survives_union",
+          "scope": "极值保存最近来源集合是否异质。"
+        },
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_disputed_route_matches_every_small_grid_and_needs_complete_mask",
+          "scope": "同色冲突路径的实现反例。"
+        }
+      ]
+    },
+    {
+      "id": "gap-vs-unknown",
+      "title": "把语义未决当作断墨",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "未判断的材料或其扩散区域被一圈同色包住。",
+      "impact": "真实未决区被补成已知材料。",
+      "cause": "两者都以 255 显示。",
+      "mitigation": "只有真的未到达像素能发起补缝，并保护样本、实体和显示边界。",
+      "invariant": "无未到达种子的连通块不补，补缝不能作为通行证据。",
+      "counterexample": "同一个 255 中心，分别来自模型弃权与未到达笔画。",
+      "limit": "入口默认不补。启用后只能证明连通、邻色和面积条件，不能证明设计意图。",
+      "properties": [
+        "test_registered.RegisteredSemantics.test_only_enclosed_unreachable_ink_can_be_repaired",
+        "test_surface_invariants.SurfaceInvariants.test_unreachable_strokes_distinguish_paper_from_missing"
+      ],
+      "proofs": [
+        {
+          "test": "test_surface_proofs.Proofs.test_stroke_codec_separates_white_from_missing",
+          "scope": "编码纸白、未决和空白来源分离。"
+        }
+      ]
+    },
+    {
+      "id": "area-union",
+      "title": "显示延伸改变统计或掩盖多填",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "跨红线连接、保留空白或真值缺失。",
+      "impact": "只统计手填实材会漏掉大片越界。",
+      "cause": "显示域、统计域和有真值范围被合并。",
+      "mitigation": "保留独立站点、展示、保护和未标真值掩模，逐项计数。",
+      "invariant": "实材数等于命中加错材加漏填，保护区优先且延伸不扩大原地块。",
+      "counterexample": "同一块铺装一端在红线外，一端在无真值区。",
+      "limit": "不确定真值的位置只报告覆盖，不据此判错。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_protection_overrides_extensions_without_expanding_site_statistics",
+        "test_registered.RegisteredSemantics.test_partitioned_area_receipts_account_for_every_fill"
+      ],
+      "proofs": [
+        {
+          "test": "test_boundary_proofs.BoundaryProofs.test_area_partition_and_exact_scope_of_perfect_score",
+          "scope": "整数分区恒等式和满分条件。"
+        },
+        {
+          "test": "test_boundary_proofs.BoundaryProofs.test_statistical_scope_and_display_scope_have_distinct_area",
+          "scope": "遮罩的布尔代数。"
+        },
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_area_receipts_match_scalar_partition_for_every_pixel_state",
+          "scope": "有限逐格真值表与四种分块。"
+        }
+      ]
+    },
+    {
+      "id": "layout-order",
+      "title": "扁平列表的顺序与 PSD 子树不同",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "离开组后又插入旧组，或标识层压到载体下。",
+      "impact": "叠印符号消失或铺装穿孔。",
+      "cause": "没有检查子树连续性和上下层依赖。",
+      "mitigation": "约束组顺序和唯一材质，在纸白上方声明覆盖关系。",
+      "invariant": "所有载体位于对应标识下，保留独立原始材质编号。",
+      "counterexample": "组、根层、组内层依次出现，或箭头由其上方铺装覆盖。",
+      "limit": "仅验证声明的载体与叠放关系。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_group_subtrees_and_overlay_order_are_not_interchangeable",
+        "test_surface_invariants.SurfaceInvariants.test_arrows_are_not_holes_in_their_base_material"
+      ]
+    },
+    {
+      "id": "hidden-material",
+      "title": "有效地面随父组隐藏",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "有效材质层、其祖先组或叠印载体不可见或透明度为零。",
+      "impact": "验收数据有填充，画面却缺块。",
+      "cause": "只核对色标、效果和单层可见性。",
+      "mitigation": "沿祖先链核对实际可见性，保留可隐藏的空预留层。",
+      "invariant": "使用中的材质及支撑层不能关闭。",
+      "counterexample": "两级组嵌套，外组透明度为零。",
+      "limit": "遮挡、混合模式和色彩相近仍需视觉检查。",
+      "properties": [
+        "test_export_properties.SurfaceArtworkProperties.test_used_material_cannot_be_hidden_by_layer_or_ancestor",
+        "test_registered.RegisteredPipeline.test_group_subtrees_and_overlay_order_are_not_interchangeable"
+      ]
+    },
+    {
+      "id": "native-collision",
+      "title": "不同项目中的原生样式或图案编号碰撞",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "复用母版时项目内层号重复或相同图案 UUID 对应不同内容。",
+      "impact": "图层效果被串用，错误纹理仍能导出。",
+      "cause": "仅按层号或图案名称合并。",
+      "mitigation": "用来源摘要与层号标识样式，图案同号只在原生内容一致时去重。",
+      "invariant": "同源同号异内容拒绝，不同来源的层号互不替换。",
+      "counterexample": "两个样式库含编号相同但基础色不同的层，同 UUID 图案相差一级灰度。",
+      "limit": "检查本地样式库内容和 PSD 序列化，原生渲染仍须宿主复验。",
+      "properties": [
+        "test_export_properties.ProjectStyleProperties.test_same_layer_id_in_two_projects_keeps_distinct_styles",
+        "test_export_properties.ProjectStyleProperties.test_equal_pattern_ids_only_deduplicate_equal_native_bytes"
+      ]
+    },
+    {
+      "id": "preview-stale",
+      "title": "预览被等尺寸文件替换却验收通过",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "已有 PNG 与当前 PSD 长宽相同，画面不同。",
+      "impact": "设计师复核了错误版本。",
+      "cause": "仅验格式或尺寸。",
+      "mitigation": "同尺寸逐像素核验，缩小预览核对低频色块和整体偏差。",
+      "invariant": "同尺寸不得有任何像素差，缩图拒绝生成测试中的反色替代。",
+      "counterexample": "原尺寸只改单个通道，或缩略图被反色。",
+      "limit": "缩图可能漏检高频和小范围改动。精确证据以原尺寸 PNG 与 PSD 合成为准。",
+      "properties": [
+        "test_export_properties.PreviewReadbackProperties.test_full_size_preview_must_match_each_pixel",
+        "test_export_properties.PreviewReadbackProperties.test_scaled_preview_preserves_low_frequency_content"
+      ]
+    },
+    {
+      "id": "print-quantization",
+      "title": "合法印刷分辨率或大幅图遭错误拒绝",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "PNG 按每米整数像素存储，或已声明的大图超出默认读取限制。",
+      "impact": "合规的印刷原图无法回读。",
+      "cause": "比较容差小于半个量化步长，或全局放宽上限。",
+      "mitigation": "按 0.0254 dpi 半步误差核验两个轴，读回范围受上限保护并在异常后恢复。",
+      "invariant": "允许一半量化步长，拒绝一轴多出完整步长，异常后恢复初始上限。",
+      "counterexample": "501 dpi 量化为整数每米像素后，偏差可能超过 0.01。",
+      "limit": "仅对声明的 RGB PNG 与 PSD 工作流成立，大幅面仍需要足够内存。",
+      "properties": [
+        "test_export_properties.PreviewReadbackProperties.test_png_resolution_uses_integer_pixels_per_meter",
+        "test_registered.RegisteredPipeline.test_large_declared_readback_limit_is_scoped_even_on_failure"
+      ]
+    },
+    {
+      "id": "export-determinism",
+      "title": "批量绘制或改动邻面时无关区域发生变化",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "重复生成脚本、邻接顺序改变或画布边缘发生投影。",
+      "impact": "无关区域铺装跳色、阴影回卷或混合色不一致。",
+      "cause": "相位依赖遍历顺序，边界或舍入规则不固定。",
+      "mitigation": "保留原始相位，使用有界的投影并进行像素等价检查。",
+      "invariant": "锁定相位在对象重排时不变，脚本每类只生成一次，像素按原有规则合成。",
+      "counterexample": "换序一对相邻对象或把投影放在图幅边缘。",
+      "limit": "重建几何、变换比例或更换素材时需重新验收。",
+      "properties": [
+        "test_beds.Beds.test_locked_slab_preserves_phase_under_reordering",
+        "test_cad.Cad.test_render_all_classes_once_per_job",
+        "test_raster.Raster.test_exact_alpha_rounding",
+        "test_raster.Raster.test_shadow_is_clipped_union_without_wrap"
+      ]
+    },
+    {
+      "id": "cad-explicit-veto",
+      "title": "水岸与路缘的拒判被其他样本覆盖",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "两块证据明确的硬地和水景都有样本，另一个独立面只有路缘或同时邻接岸线。",
+      "impact": "争议面被整块上色，并使本应失败的点位检查通过。",
+      "cause": "未计算与明确拒判都被压成同一个未决值。",
+      "mitigation": "区分未决与几何拒判，逐像素合并拒判原因，未采样面冻结并从检查中排除。",
+      "invariant": "无绑定样本的几何拒判面不能由统计模型着色，独立的合法铺地证据仍然有效。",
+      "counterexample": "180×100 合成 DXF 中，567 像素的争议面会在其他两处采样后变成硬地。",
+      "limit": "明确的单面样本可解除单一用途的拒判。混合面依然需要拆面；普通信息不足的面允许模型建议。",
+      "properties": [
+        "test_cad_evidence.DeclaredEvidence.test_geometric_veto_survives_training_on_two_other_interiors",
+        "test_registered.HierarchyProperties.test_paving_beside_a_pool_needs_closed_support_joints_and_an_independent_other_side"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_explicit_veto_is_not_the_same_as_missing_evidence",
+          "scope": "按位并累加不同冲突，拒判、采样与模型建议的优先关系。"
+        }
+      ]
+    },
+    {
+      "id": "cad-crossing-claims",
+      "title": "不同角色交叠时被绘制顺序抢占",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "异类闭合面部分交叉或两圈完全相等。",
+      "impact": "水池压住草地，冲突在最终像素里看似单一用途。",
+      "cause": "先绘制者消除了后续角色的独立空间证据。",
+      "mitigation": "在有效闭合多边形中判断内部交集，只给确实重叠的原始格心设置冲突。保留绿地母面的独立内岛和零面积共边。",
+      "invariant": "交叉区不可由顺序决定，非交叉区原有语义不变。",
+      "counterexample": "两个错位的草坪和水池矩形，旧流程无样本时交叉区直接记水。",
+      "limit": "只约束通过矢量闭合筛选的角色和落在格心的冲突，不判定任意 CAD 开放边或不可见的亚像素几何。",
+      "properties": [
+        "test_cad_evidence.DeclaredEvidence.test_crossing_closed_roles_cannot_hide_behind_priority_or_order",
+        "test_registered.HierarchyProperties.test_structured_children_precede_broad_green_but_not_buildings"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_explicit_veto_is_not_the_same_as_missing_evidence",
+          "scope": "只证明拒判进入分面后的合并和优先关系；几何相交另以合成 DXF 验证。"
+        }
+      ]
+    },
+    {
+      "id": "cad-model-units",
+      "title": "纸面分辨率掩盖模型单位不一致",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "同样的坐标遇到毫米、米、缺失或旧版自动升级的 DXF 头。",
+      "impact": "将像素面积转换成实际工程量时可能相差百万倍。",
+      "cause": "历史输出只给出画布和比例，未保留单位声明。",
+      "mitigation": "独立保留原版本、单位状态、INSUNITS 与像素变换。",
+      "invariant": "改变单位声明不改变相同坐标的栅格变换；缺失、无单位、未知或旧版本不自动校准。",
+      "counterexample": "同一 100 单位图框各存为毫米、米，按纸面 DPI 不能区分。",
+      "limit": "声明本身也可能错误。真实尺度须实测或由设计师确认，仍只报告像素数。",
+      "properties": [
+        "test_cad_scale.CadModelUnits.test_same_wcs_geometry_keeps_transform_but_records_distinct_header_units",
+        "test_cad_scale.CadModelUnits.test_missing_unitless_and_unknown_codes_remain_unverified"
+      ]
+    },
+    {
+      "id": "full-grid-picking",
+      "title": "单像素面被预览缩采样漏掉",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "显示图宽仅有原图一半且极窄面位于偶数列。",
+      "impact": "缩略图上无法直接选中小面，可能改到邻面。",
+      "cause": "点选只保留每个预览格的中心编号。",
+      "mitigation": "离线分块保留全分辨率面号，提供可点击的原始局部和按编号定位。",
+      "invariant": "任一栅格像素可从对应块还原原始面号，跨块和高位均无损。",
+      "counterexample": "5600 宽图中第 0 列的小面在中心采样中消失。",
+      "limit": "窗口本身没有原图那么多鼠标落点，细小面使用编号或局部图。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_original_grid_index_retains_single_pixel_faces_across_tile_edges",
+        "test_registered.RegisteredSemantics.test_preview_index_is_the_registered_cell_centre_not_a_nearest_face"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_original_tile_index_is_lossless_while_preview_sampling_is_not",
+          "scope": "24 位编码可逆，正整数网格坐标分块不越界，二倍降采样存在反例。"
+        }
+      ]
+    },
+    {
+      "id": "document-global-style",
+      "title": "叠加样式库时静默更改全局光或色彩配置",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "两个项目使用不同 ICC 或不同全局光角度。",
+      "impact": "先导入的原生图层效果块相同，渲染环境却改变。",
+      "cause": "按样式编号做隔离，忽略了全局字段。",
+      "mitigation": "首个项目可接管全局设置；禁止后续不兼容的库或使用不兼容的母版原生效果。",
+      "invariant": "既有项目全局上下文和样式集不得静默改变。",
+      "counterexample": "第二个库改动全局光角度或替换 ICC 字节。",
+      "limit": "只保证配置及内容一致，不保证所有主机、显示器和印刷环境视觉等价。",
+      "properties": [
+        "test_export_properties.ProjectStyleProperties.test_global_appearance_cannot_be_reassigned_under_existing_styles",
+        "test_export_properties.ProjectStyleProperties.test_same_layer_id_in_two_projects_keeps_distinct_styles"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_one_psd_cannot_keep_two_inconsistent_document_contexts",
+          "scope": "同一字段不能同时精确满足两个不同的源值。"
+        }
+      ]
+    },
+    {
+      "id": "frame-rational-height",
+      "title": "画布无故增加一行",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "归一化单位向量或先求比例再向上取整。",
+      "impact": "对齐的线稿、蒙版与样本高度不一致。",
+      "cause": "中间舍入将正好为整数的投影高度推高。",
+      "mitigation": "短轴分量直接除以长度，已测得的高度、宽度按有理比取一次上整。",
+      "invariant": "对有效矩形求能容纳实际投影的最小正整数高度，真实小数部分不能丢。",
+      "counterexample": "14×7 图框映射至 58 px 宽，7×(58/14) 浮点上整旧值为 30，正确值为 29。",
+      "limit": "相对于输入的浮点测量值。CAD 图框本身的变形或投影误差仍需校验。",
+      "properties": [
+        "test_cad_scale.CadModelUnits.test_integer_frame_projection_cannot_invent_a_row",
+        "test_cad_scale.CadModelUnits.test_same_wcs_geometry_keeps_transform_but_records_distinct_header_units"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_canvas_height_is_the_minimal_containing_integer",
+          "scope": "正整数商余分解的上下界，输入比值相对于已测得的图框。"
+        }
+      ]
+    },
+    {
+      "id": "revision-transient-lock",
+      "title": "暂存目录短暂占用导致整版丢失",
+      "status": "mitigated",
+      "scope": "mixed",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "Windows 报目录改名错误 5、32 或 33。",
+      "impact": "耗时出图已完成却无法交付。",
+      "cause": "目录发布只有一次改名机会。",
+      "mitigation": "有界重试最后的同级改名，每次重查目标占用。",
+      "invariant": "只有一次业务写入，竞争发布者获胜则保留对方，持续失败不发布。",
+      "counterexample": "首次改名被拒绝，第二次锁已释放；另测重试间他人先建目标。",
+      "limit": "有界等待不能保证永久占用、没有权限或外部磁盘故障一定恢复。主要支持 Windows。",
+      "properties": [
+        "test_publish.Publish.test_temporary_windows_lock_never_repeats_the_job_or_replaces_a_competitor"
+      ]
+    },
+    {
+      "id": "offline-receipt",
+      "title": "复核目录与回执在复制后失配",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "文件被同名替换、遗漏或混进其他版本，或重新写回失真的检查结果。",
+      "impact": "复核了错误材质和通路，误将建议稿当作审签版。",
+      "cause": "交付后只读取旧状态，没有重新执行关键校核。",
+      "mitigation": "独立核对目录清单和摘要，重绑样本、复查分面内部和限定通路，对照宿主回执。",
+      "invariant": "封存和业务检查均须一致，复核动作不得升级建议状态。",
+      "counterexample": "将未决点的失败改成通过并更新审计文件的本地摘要。",
+      "limit": "检测误改和不一致，不能证明标注真值、文件来源或抵抗全部文件被协同替换。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_offline_receipt_binds_the_folder_and_does_not_promote_a_draft",
+        "test_registered.RegisteredPipeline.test_registered_rerun_preserves_sampled_interiors_and_all_artifacts",
+        "test_surface_invariants.SurfaceInvariants.test_no_unreviewed_or_incomplete_output_is_approved"
+      ]
+    },
+    {
+      "id": "readback-file-set",
+      "title": "空回执替代整套成品",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "仅有宿主成功状态，成品清单为空或缺图。",
+      "impact": "没有 PSD 仍可被认定为已经出图。",
+      "cause": "仅对实际列出的文件循环比对。",
+      "mitigation": "依据项目名和淡显开关枚举必需文件，要求回执和文件摘要一一对应，每份 PNG 都需具备新稿 ICC 记录。",
+      "invariant": "每个必需成品必须真实列入封存清单且摘要与回执相同。",
+      "counterexample": "声明已出图但只补三份 JSON，回执的 files 为一个空对象。",
+      "limit": "检查最近一次出图记录与文件一致性。离线检查没有重新启动宿主，不能证明来源真实性。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_offline_rendering_requires_every_product_in_the_current_readback"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_complete_receipt_needs_exact_product_membership",
+          "scope": "固定四个产品槽位和一个额外槽位，旧规则可空真。"
+        }
+      ]
+    },
+    {
+      "id": "readback-mask-semantics",
+      "title": "显示域外有材质或未决蒙版失真",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "修改实际像素再同步更新清单摘要。",
+      "impact": "遗漏的边界或诊断问题可能绕过复核。",
+      "cause": "仅比较文件摘要，未重建独立的逐像素约束。",
+      "mitigation": "分块核对材质编号、域外纸白、几何归属、未决、争议、平票和范围统计。",
+      "invariant": "地块统计总和守恒，域外材质和归属为零，未决图与保留值严格一致。",
+      "counterexample": "对无归属且不在范围内的一个像素写入未定义材质 19，重算摘要。",
+      "limit": "检查内部一致性，不能防止所有输入和验收记录同时被替换。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_offline_verifier_checks_registered_raster_invariants_after_resealing",
+        "test_registered.RegisteredPipeline.test_offline_receipt_binds_the_folder_and_does_not_promote_a_draft"
+      ]
+    },
+    {
+      "id": "scaled-hops",
+      "title": "合法图幅尺度派生出非法传播半径",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "unit 较大且未显式传 hops。",
+      "impact": "启动成功但生成中断。",
+      "cause": "尺寸解析与笔画传播分别使用不同的范围。",
+      "mitigation": "复用同一上界，显式超限早拒绝，隐式默认值按上界截断。",
+      "invariant": "自动传播步数始终属于 1 到 256，显式允许 0。",
+      "counterexample": "unit 从 25.6 改为 25.7 时默认值从 256 变为 257，64 原本会取 640。",
+      "limit": "限制最大扩散距离，不能保证超宽密集笔画均可填满。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_automatic_and_explicit_hops_respect_the_shared_stroke_bound"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_derived_hops_saturate_without_exceeding_the_wavefront_bound",
+          "scope": "给定整数舍入结果和正上界，检验截断。"
+        }
+      ]
+    },
+    {
+      "id": "png-profile",
+      "title": "相同像素带不同色彩配置仍通过",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "PSD 与 PNG 的整数 RGB 相同，但导出时省略或写错 ICC。",
+      "impact": "同一画面在不同应用中显示不一致。",
+      "cause": "像素检查和 PSD 内部 ICC 检查未覆盖 PNG 解释方式。",
+      "mitigation": "新稿在导出阶段按 PSD 的 RGB ICC 对无标签文件加入色彩块，拒绝冲突，回读主图、预览和淡显切换图。",
+      "invariant": "新稿各 PNG 内嵌与 PSD 逐字节相同的有效 RGB 配置，添加色彩块不改变原有 PNG 数据。",
+      "counterexample": "sRGB 的 PSD 对应带 LAB 配置的 RGB PNG，像素差仍为零。",
+      "limit": "历史无标签稿允许读回但不宣称标签通过，显示设备、软打样和印刷需另验。",
+      "properties": [
+        "test_export_properties.PreviewReadbackProperties.test_equal_rgb_does_not_permit_a_different_png_profile",
+        "test_export_properties.PreviewReadbackProperties.test_profile_attachment_keeps_original_payload_and_requires_all_copies",
+        "test_export_properties.PreviewReadbackProperties.test_conflicting_or_invalid_profile_never_replaces_source"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_complete_receipt_needs_exact_product_membership",
+          "scope": "样本值相等不推出配置身份相同。"
+        }
+      ]
+    },
+    {
+      "id": "site-ring-parity",
+      "title": "闭合多段线遮蔽独立线段围合的地块和孔洞",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "同一 site 层混用闭合环、分段红线、独立内岛或重复孔洞。",
+      "impact": "地块漏算，留白洞被填满或局部重复。",
+      "cause": "只要存在闭合实体就不再拼接独立线段，带洞的面又被按外圈重复填充。",
+      "mitigation": "分别提取显式轮廓和分段闭合环，对相同轮廓去重，按嵌套深度交替绘制，独立共边面都保留。",
+      "invariant": "同一边界只切换一次，顺序、方向、重复描线不改变有效区域。",
+      "counterexample": "外层闭合多段线加独立 LINE 内环，以及三个完全嵌套的 LINE 矩形。",
+      "limit": "适用于不交叉的明确闭合轮廓。纯线段沿用微小节点容差，混合输入不借用显式环补边。",
+      "properties": [
+        "test_site_rings.SiteRingProperties.test_closed_site_retains_disjoint_line_parcels_and_line_holes",
+        "test_site_rings.SiteRingProperties.test_nested_line_faces_follow_ring_parity",
+        "test_site_rings.SiteRingProperties.test_duplicate_shell_and_explicit_hole_do_not_toggle_membership",
+        "test_site_rings.SiteRingProperties.test_clean_explicit_site_preserves_net_area_and_report_order",
+        "test_site_rings.SiteRingProperties.test_shared_edges_preserve_both_independently_closed_parcels",
+        "test_site_rings.SiteRingProperties.test_line_only_retains_subpixel_node_tolerance"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_nested_ring_parity_counts_a_duplicate_once",
+          "scope": "已确定无交叉的严格包含链，证明深度奇偶变化。"
+        }
+      ]
+    },
+    {
+      "id": "site-ambiguous",
+      "title": "交叉线或矛盾边界被当作可填地块",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "开放线仅有三边，独立闭合用地重叠，重复圈定义不同的孔洞或内部弦线。",
+      "impact": "从错误边界扩地或在完整地块挖洞。",
+      "cause": "将不完整或冲突的几何证据按绘制顺序采纳。",
+      "mitigation": "分离松散线段，拒绝真实交叉、重叠、共享部分边界的嵌套和矛盾孔洞。",
+      "invariant": "开放线不借图框或其他显式圈闭合，冲突的范围不得静默通过。",
+      "counterexample": "重描同一外圈并添加对角线会将显式地块切成两个假孔。",
+      "limit": "已在所有交点预先断开的线可与合法分区同形。几何不能恢复原作者意图。",
+      "properties": [
+        "test_site_rings.SiteRingProperties.test_conflicting_explicit_holes_for_duplicate_shell_fail_closed",
+        "test_site_rings.SiteRingProperties.test_open_linework_cannot_borrow_an_explicit_edge_or_frame",
+        "test_site_rings.SiteRingProperties.test_crossing_linework_or_overlapping_parcels_cannot_extend_site",
+        "test_site_rings.SiteRingProperties.test_chord_in_duplicate_line_boundary_cannot_erase_explicit_site"
+      ]
+    },
+    {
+      "id": "separate-exterior",
+      "title": "排除触边面导致外部道路漏填，整面强填又误盖纸白",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "外部道路跨图框、绕过用地并邻接留白或保护区。",
+      "impact": "道路消失，或整张画幅被外面材质覆盖。",
+      "cause": "画框范围被当作地块，触边或单点无法识别道路用途。",
+      "mitigation": "提供显式范围复核，按真实图框线封口，剔除仍触边的所有连通分量，勾选后还要独立确认材质。",
+      "invariant": "范围选择不等于材质样本。未选区域及保护区不纳入外延，来源和分区变化需重做选择。",
+      "counterexample": "外侧道路仅差一个像素未与纸白分开，或沿同一面提交相反的范围选择。",
+      "limit": "范围页是人工辅助，不自动推断道路。错误闭合或错误选择仍需用原图校对。旧式字符串延伸是连续展色域，语义不同。",
+      "properties": [
+        "test_exterior.ExteriorChecks.test_sheet_is_not_site_and_domain_is_not_a_material",
+        "test_exterior.ExteriorChecks.test_exterior_leaks_stale_anchors_and_contradictions_are_rejected"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_offsite_indices_are_disjoint_and_no_scope_can_teach_a_class",
+          "scope": "假设几何候选有效，保护优先且外部选择不能改变内部编号。"
+        }
+      ]
+    },
+    {
+      "id": "exterior-learning",
+      "title": "接驳面吞并内部绿地或误作训练样本",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "一个像素宽的外延恰好紧贴地块，或外面有本图唯一水体样本。",
+      "impact": "内部材质变化、必采类别被提前满足，或细小接驳面被吞没。",
+      "cause": "对新选接驳面和内部做共同分区、扩散和训练。",
+      "mitigation": "内外分面编号分段，外部使用明确标注，扩散、训练和类别检查只使用内部。",
+      "invariant": "内部面不借外部范围获得训练样本或笔画颜色。",
+      "counterexample": "一格宽的接驳面贴住草坪，分别标注草和硬地，改变只允许出现在接驳区域。",
+      "limit": "只适用于单独选面的对象模式，连续延伸模式按原约定保留跨界分区。",
+      "properties": [
+        "test_exterior.ExteriorChecks.test_exterior_choice_cannot_join_an_interior_face",
+        "test_exterior.ExteriorChecks.test_one_column_exterior_is_neither_a_stroke_nor_training_data"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_offsite_indices_are_disjoint_and_no_scope_can_teach_a_class",
+          "scope": "在已分隔的编号区间上证明外部面不能进入内部训练。"
+        }
+      ]
+    },
+    {
+      "id": "exterior-receipt",
+      "title": "更改接驳面编号仍能复核通过",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "入选与排除列表互换，候选 ID 为 0，或选点文件已改。",
+      "impact": "复核时无法判断实际显示的是哪一段接驳。",
+      "cause": "只记录数量与面积，无法恢复选择所指的候选面。",
+      "mitigation": "保存原分面编号图和选点文件，重新绑定，核对选取集合、每个像素、内外面及其各自的证据数量。",
+      "invariant": "入选的外部候选像素与显示区减去地块的差集完全相等。",
+      "counterexample": "把选择编号换成另一个等面积面，或令入选和排除指向同一面并更新文件摘要。",
+      "limit": "验证交付内部一致，不能重新认证原始红线的合法范围。",
+      "properties": [
+        "test_exterior.ExteriorChecks.test_selected_exterior_must_match_the_original_candidate_pixels_and_selection",
+        "test_exterior.ExteriorChecks.test_one_column_exterior_is_neither_a_stroke_nor_training_data"
+      ]
+    },
+    {
+      "id": "administrative-boundary",
+      "title": "地块示意线外半边误断接驳",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "较粗的地界线覆盖道路在地块外的第一列像素。",
+      "impact": "已确认的同材质通路被留白截断。",
+      "cause": "行政线宽和实际工程障碍都被当作不可进入的区域。",
+      "mitigation": "经确认后允许在接驳选面前忽略单独 site 图层笔画，保留实际地块掩模和墙、路缘、保护区，绑定该选择。",
+      "invariant": "只有明确标记为可跨越的地界示意线允许在外部免切，保护和独立实体障碍优先。",
+      "counterexample": "内外点都为硬地，中间有一列 site 线；同位置增加一条墙或保护区应继续阻断。",
+      "limit": "默认保守切线，若实体误画到地界图层或 CAD 本身冲突，仍需人工核对。",
+      "properties": [
+        "test_exterior.ExteriorChecks.test_only_explicit_administrative_strokes_can_let_a_route_meet_the_site"
+      ]
+    },
+    {
+      "id": "malformed-sample",
+      "title": "异常样本格式抛出非预期解包错误",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "包含空值、整数或长度错误的记录。",
+      "impact": "复核失败且难以定位哪条样本有误。",
+      "cause": "按固定长度直接解包输入而未逐条验证。",
+      "mitigation": "在应用任何样本前检查容器、条目长度、坐标类型和材质范围。",
+      "invariant": "格式错误必须给出样本错误并拒绝整批输入，不留下部分版本。",
+      "counterexample": "一个合法坐标之后追加 null、42 或只有两项的列表。",
+      "limit": "形状正确不能证明坐标代表整面。",
+      "properties": [
+        "test_exterior.ExteriorChecks.test_malformed_observations_are_rejected_before_any_face_is_published"
+      ]
+    },
+    {
+      "id": "cad-rounded-shared-edge",
+      "title": "四位小数共边残差阻止已确认项目重算",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "相邻地块在共边上独立细分，新增点按 CAD 输出精度舍入。",
+      "impact": "极薄的重叠三角形导致整图拒绝，按总面积放行又可能吞掉真实侵入。",
+      "cause": "严格浮点拓扑与四位小数的坐标输出精度不同。",
+      "mitigation": "仅对可确认的独立外环共边检查原图精度，保留原顶点绘制，拒绝可分辨侵入。",
+      "invariant": "两地块共同输出的掩模等于原始独立掩模的并集，可分辨重叠或单点侵入须拒绝。",
+      "counterexample": "一端点在 29.500025 的分点舍入为 29.5000，另造 29.4999 的实际偏移。",
+      "limit": "仅约束给定精度的导出坐标。无法由数值误差界推断设计意图。",
+      "properties": [
+        "test_site_rings.SiteRingProperties.test_shared_seam_rounded_at_cad_precision_preserves_original_pixels",
+        "test_site_rings.SiteRingProperties.test_small_overlap_without_shared_edge_is_not_a_seam",
+        "test_site_rings.SiteRingProperties.test_remote_shared_segment_does_not_excuse_a_detached_overlap"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_export_precision_bounds_interpolated_displacement_not_overlap_area",
+          "scope": "分段直线插值的位移界，面积相同而最大偏移不同的反例。"
+        }
+      ]
+    },
+    {
+      "id": "parcel-local-holes",
+      "title": "地块孔洞在取整后误擦邻地块",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "两地共边，孔洞在矢量上严格位于左侧，取整后与右侧占据同一格。",
+      "impact": "右侧地块边缘被错误清除，狭窄连接可能中断。",
+      "cause": "直接在全图清除孔洞，没有跟踪所属地块。",
+      "mitigation": "按包含关系自底向上扣除子环，独立根地块取并集。",
+      "invariant": "每个根合并后的像素都保留，子级不能超出父级。",
+      "counterexample": "左侧窄孔取整后与右侧重叠两格，整图清孔会将其擦掉。",
+      "limit": "单个地块内的亚像素间距仍可能丢失。",
+      "properties": [
+        "test_site_rings.SiteRingProperties.test_hole_rounding_cannot_erase_a_neighboring_parcel"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_local_hole_subtraction_cannot_erase_a_sibling",
+          "scope": "布尔像素合成、兄弟域保护与全局清除反例。"
+        }
+      ]
+    },
+    {
+      "id": "parcel-duplicate-tie",
+      "title": "重复斜边读取顺序改变掩模",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "同一轮廓重复绘制，其中一份在斜边上增加了共线顶点。",
+      "impact": "面积和报告一致，栅格归属却因输入顺序而变。",
+      "cause": "几何相等时保留第一份，分段取整会改变栅格。",
+      "mitigation": "优先保留孔洞信息，再以点数和规范几何稳定打破平票。",
+      "invariant": "同批等价轮廓任意重排或反向，合并报告和像素保持一致。",
+      "counterexample": "斜边端点之间加入严格共线的半像素点，原先交换顺序相差十一格。",
+      "limit": "不推断单独交付的另一份不同离散精度源图与本图像素完全相同。",
+      "properties": [
+        "test_site_rings.SiteRingProperties.test_equivalent_duplicate_with_subdivided_edge_has_one_stable_raster"
+      ]
+    },
+    {
+      "id": "skill-reference-closure",
+      "title": "部署后仓库内部的验证材料缺失",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "安装到新的客户端工作区后阅读回归或形式化验证文档。",
+      "impact": "仓库可用，离线安装后链接断开，使用者缺少复验入口。",
+      "cause": "安装清单未包含新增加的文档与测试。",
+      "mitigation": "在四种客户端和全部安装模式中核对本地文档链接、台账和所有属性模块。",
+      "invariant": "每个安装目标中的相对文档链接均指向同一技能内的实际文件，测试可发现。",
+      "counterexample": "安装清单缺少回归台账，首页链接在源码中可以打开，复制后失效。",
+      "limit": "本地文件存在不证明客户端主动加载，也不替代依赖安装和宿主验收。",
+      "properties": [
+        "test_publish.Publish.test_installed_reference_links_and_property_modules_resolve"
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ from layers import *
 from studio.audit import verify
 from studio.common import load
 from studio.paint import shadow
+from architecture_style import LEGACY, WHITE, architecture_palette
 GATES=Path(os.environ.get('LANDSCAPE_GATES',BASE/'local'/'gates'))
 from planting import review_for
 
@@ -26,7 +27,7 @@ def gates(folder,a,config):
     check(cv2.connectedComponents(body,connectivity=4)[0]==len(info['gates'])+1==config['gateCount']+1,'门头数量')
     a.meta['gates']=info['gates']
     return masks
-def project(lib,folder,name):
+def project(lib,folder,name,*,architecture_mode=WHITE):
     folder=folder.resolve()
     head=read(folder.parent/'project.json')
     data=read(folder/'layers.json')
@@ -35,9 +36,10 @@ def project(lib,folder,name):
     w,h,dpi=[data[k] for k in ('width','height','dpi')]
     a=Artwork(lib,name,w,h,dpi,'project')
     a.meta.update(projectId=data['projectId'],revision=data['revision'],geometry=head['drawingDigest'],audit=audit,
-                  inputSeal=sha(folder/'seal.json'))
+                  inputSeal=sha(folder/'seal.json'),architectureMode=architecture_mode)
     inputs={s['id']:s for s in data['layers']}
     check(len(inputs)==len(data['layers']),'重复图层编号')
+    building_rgb,arch_lines=architecture_palette(architecture_mode,lib.items,inputs)
     used=set()
     def m(key):
         s=inputs[key]
@@ -64,13 +66,15 @@ def project(lib,folder,name):
         cast,body,ink,rim=gates(folder,a,config)
         a.add(arch,300,mask=rim,role='gate_rim',name='门头外轮廓',rgb='#202727',opacity=235,block=tint(lib,'#898989'),derived=True)
         a.add(arch,300,mask=ink,role='gate_ink',name='门扇与柱脚线稿',rgb='#555C54',opacity=130,block=tint(lib,'#AFAFAF'),derived=True)
-    line(arch,'outline',300,'建筑轮廓','#9B9B9B',7)
-    line(arch,'floor',300,'建筑首层','#AFAFAF',7,255)
+    for key,title in [('outline','建筑轮廓'),('floor','建筑首层')]:
+        rgb,opacity=arch_lines[key]
+        line(arch,key,300,title,rgb,7,opacity)
     if config:
-        a.add(arch,168,mask=body|load(folder/'building.png'),role='white',name='白底方案 · 建筑与门头',
-              rgb='#FFFFFF',visible=False,derived=True)
-        a.add(arch,168,mask=body,role='gate',name='门头填充',derived=True)
-    add(arch,'building',168)
+        if architecture_mode==LEGACY:
+            a.add(arch,168,mask=body|load(folder/'building.png'),role='white',name='白底方案 · 建筑与门头',
+                  rgb='#FFFFFF',visible=False,derived=True)
+        a.add(arch,168,mask=body,role='gate',name='门头填充',rgb=building_rgb,derived=True)
+    add(arch,'building',168,rgb=building_rgb,derived=architecture_mode==WHITE)
     if config:
         a.add(arch,261,mask=cast,role='gate_cast',name='门头投影',rgb=lib.items[168]['rgb'],block=tint(lib,'#000000'),derived=True)
     line(arch,'building_shadow',261,'建筑投影','#000000',lib.items[261]['label'],lib.items[261]['opacity'],lib.items[168]['rgb'])

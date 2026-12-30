@@ -2292,6 +2292,214 @@
       "properties": [
         "test_publish.Publish.test_installed_reference_links_and_property_modules_resolve"
       ]
+    },
+    {
+      "id": "local-retraining-drift",
+      "title": "局部改判引起远处材质漂移",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "对既有分面追加少量样本，重新拟合全图。",
+      "impact": "此前正确的远处建议也会改变，设计复核需要返工。",
+      "cause": "训练集修改和直接覆盖使用同一入口，缺少局部修改语义。",
+      "mitigation": "新增局部模式，核实原分面后冻结旧决定，独立统计受影响的接缝。",
+      "invariant": "未指定面的内部值逐格不变，再次执行相同改判时变化数为零。",
+      "counterexample": "只把一个条带改成纸白，验证远处条带保持原值，全程禁止调用训练器。",
+      "limit": "局部模式不改善未选面的错误。依赖接缝和封闭补洞可以随之变化。",
+      "properties": [
+        "test_local_review.LocalReview.test_local_review_only_changes_requested_interiors_and_dependent_strokes",
+        "test_local_review.LocalReview.test_local_edits_refuse_incompatible_revisions_or_loss_of_prior_evidence"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_local_override_has_no_implicit_retraining_and_counts_all_changes",
+          "scope": "逐面覆盖的非干扰、幂等和变更集合。"
+        }
+      ]
+    },
+    {
+      "id": "stale-local-review",
+      "title": "旧页面复写新版本的材质",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "图例、来源和几何相同，旧页仍保留改判前的个别决定。",
+      "impact": "旧稿悄悄撤销刚完成的改判。",
+      "cause": "仅核对项目和几何，缺少决定版本。",
+      "mitigation": "下载附上分面表和材质指纹，旧格式仅接受不改变旧样本的追加。",
+      "invariant": "局部修改不得移除已标记的面，旧版修改不可回滚新决定。",
+      "counterexample": "第一页下载后改判为纸白，再将初始页样本套给新版本。",
+      "limit": "常规重算仍允许设计师主动重新训练。",
+      "properties": [
+        "test_local_review.LocalReview.test_old_page_cannot_revert_an_existing_correction",
+        "test_local_review.LocalReview.test_local_edits_refuse_incompatible_revisions_or_loss_of_prior_evidence"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_local_override_has_no_implicit_retraining_and_counts_all_changes",
+          "scope": "同面不同版本的样本给出相反结论的反例。"
+        }
+      ]
+    },
+    {
+      "id": "local-parent-receipt",
+      "title": "同分面异图例的父版证据混用",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "替换局部记录中的父版或修改变更数量并重写清单。",
+      "impact": "错版或错误语义的差异会被报告为已验证。",
+      "cause": "父版摘要只核对格式，未绑定实际证据。",
+      "mitigation": "核对父版清单、审计、决定表及材质图并重建差异，强制图例及检查项相同。",
+      "invariant": "局部变化的计数、归属与来源必须同时成立。",
+      "counterexample": "两个父版的图例编号相同、栅格相同，其中一个图例含义不同。",
+      "limit": "本地一致性检查不构成签名或用户身份认证。",
+      "properties": [
+        "test_local_review.LocalReview.test_local_receipt_rebuilds_the_difference_from_frozen_evidence"
+      ]
+    },
+    {
+      "id": "loss-attribution",
+      "title": "整体命中率掩盖过填与混合面",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "统计只覆盖手工实材，或把采样面、地界和接缝误差重复累计。",
+      "impact": "严重多填仍显示满分，优化错误的环节。",
+      "cause": "统计域重叠，缺少固定分区下的误差下界。",
+      "mitigation": "已知纸白、参考未知、面内、接缝、范围外分别计数。按原完整面计算最少错分。",
+      "invariant": "分解各项恰好等于错材、漏填、多填之和。",
+      "counterexample": "一格实材其余纸白，整面同色时实材命中满分，并集命中仅为面积倒数。",
+      "limit": "分区不变、每面一类且计入参考纸白。变更分区后应从新网格重算。",
+      "properties": [
+        "test_evaluation.Evaluation.test_errors_partition_once_even_for_unknown_paper_or_a_face_spanning_site",
+        "test_evaluation.Evaluation.test_one_correct_sample_or_one_perfect_class_score_can_hide_the_dominant_error"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_loss_partition_has_no_double_counted_gaps_or_mixed_pixels",
+          "scope": "最小损失和当前决定的额外损失不重计。"
+        }
+      ]
+    },
+    {
+      "id": "reference-input-binding",
+      "title": "初验后重读的评估图层不再属于原版本",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "评估期间改动分组蒙版、分面或样本。",
+      "impact": "损失总数不变但区内和场外归因串换。",
+      "cause": "初验之后重新加载可变文件且末验不完整。",
+      "mitigation": "直接使用核验时保留的数组，评估结束再核对参与计算的输入和封存。",
+      "invariant": "改动已验证的输入不得继续输出旧摘要报告。",
+      "counterexample": "初验后把地块蒙版换成全空，整幅误差原本会转记为场外。",
+      "limit": "内容重复仅提示，外部真值是否独立仍由可追溯的审查流程确认。",
+      "properties": [
+        "test_evaluation.Evaluation.test_receipt_does_not_outlive_any_changed_decision_input",
+        "test_evaluation.Evaluation.test_equal_dimensions_do_not_authorize_foreign_truth_or_self_grading"
+      ]
+    },
+    {
+      "id": "evaluation-histogram",
+      "title": "全幅计数或稀疏字典的峰值随组合数膨胀",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "大网格中类别多、碎面多且横跨分块。",
+      "impact": "局部统计峰值耗尽可用内存。",
+      "cause": "整图隐式整数转换或每种组合都创建 Python 对象。",
+      "mitigation": "按条带核验图例，分批统计编号，为面与编码计数表限制 64 MiB。",
+      "invariant": "分条、分批结果与逐面计数相同，跨边界的同一面不重复。",
+      "counterexample": "把一个面分散在每一行，上限设为一列计数，和逐面枚举对照。",
+      "limit": "约束的是计数表，输入、宿主与其他临时数组的内存另计。",
+      "properties": [
+        "test_evaluation.Evaluation.test_bounded_batches_match_counts_even_when_a_face_spans_every_strip",
+        "test_evaluation.Evaluation.test_errors_partition_once_even_for_unknown_paper_or_a_face_spanning_site"
+      ]
+    },
+    {
+      "id": "local-dispute-coverage",
+      "title": "漏掉争议像素导致复核点被放行",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "在混合面上确认地面显示色后，从争议层删除一个检查点并重算计数。",
+      "impact": "经冲突面穿过的检查可能从失败改为通过。",
+      "cause": "只用输出争议图重算检查，未验证它覆盖几何争议的必要范围。",
+      "mitigation": "对照父版继承的混合与冲突面，从原网格重建强制争议范围，验证它是最终蒙版的子集。",
+      "invariant": "未拆分的混合面及受其影响的接缝不得给连通性提供证据。",
+      "counterexample": "一个被采样的混合面只删检查点所在格，重新记录数量和检查结果。",
+      "limit": "依赖可信的几何判定和版本来源，不证明材料与设计意图一致。",
+      "properties": [
+        "test_cad_evidence.DeclaredEvidence.test_mixed_face_dispute_cannot_disappear_from_a_local_child"
+      ]
+    },
+    {
+      "id": "local-parent-domain",
+      "title": "局部复核放开父版保护范围",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "更改子版地块或显示域的一个像素，再更新统计与封存。",
+      "impact": "原不允许填色的格位可能通过检查。",
+      "cause": "仅核对归属表无法约束没有所属面的保护位置。",
+      "mitigation": "按父版文件清单比对地块和显示掩模，并以来源摘要核对当前版本的原始输入。",
+      "invariant": "局部复核不得重划统计地块或显示域。",
+      "counterexample": "在受保护角点放开一格并填草，父版不动，重新计算子版计数与封存。",
+      "limit": "本地核对建立在父版证据可信的前提下，不证明作者身份。",
+      "properties": [
+        "test_local_review.LocalReview.test_local_domain_and_stroke_replay_resist_recounted_edge_change"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_zero_owner_does_not_prove_domain_and_small_gaps_can_touch_edges",
+          "scope": "无归属格无法确定显示许可，面积上限也不能排除碰到图边的开口。"
+        }
+      ]
+    },
+    {
+      "id": "open-edge-repair",
+      "title": "贴近改色面的图边缺口被当成封闭补孔",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "worktree"
+      ],
+      "trigger": "超距的开放缝紧挨有归属的接缝，面积小于补孔上限。",
+      "impact": "原本未决的检查点被错误当成有通路。",
+      "cause": "面积和距离没有约束连通分量的封闭性及外环材质。",
+      "mitigation": "在原归属与域内重算传播、平票、不可达、补孔和强制争议。新版本逐层保存保护角色并核对来源。",
+      "invariant": "图边开放分量不得补为确定材质，真实补孔也不得作为通路证据。",
+      "counterexample": "三行九列的线带从第 4 到第 7 列，半径 1，试图涂掉上边界的超距格。",
+      "limit": "旧版本缺少静态保护角色时，仅核对已声明补孔的几何可能性，回执明确标为 legacy-geometry。",
+      "properties": [
+        "test_local_review.LocalReview.test_local_domain_and_stroke_replay_resist_recounted_edge_change",
+        "test_local_review.LocalReview.test_repair_protection_is_bound_to_source_even_for_faint_strokes",
+        "test_local_review.LocalReview.test_extra_protection_cannot_create_a_new_eligible_component"
+      ],
+      "proofs": [
+        {
+          "test": "test_decision_proofs.DecisionProofs.test_zero_owner_does_not_prove_domain_and_small_gaps_can_touch_edges",
+          "scope": "无归属格无法确定显示许可，面积上限也不能排除碰到图边的开口。"
+        }
+      ]
     }
   ]
 }

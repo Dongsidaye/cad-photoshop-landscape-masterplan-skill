@@ -155,6 +155,10 @@ Start-Process outputs/court/first/review.html
 python -X utf8 -B workflow_v3/registered.py outputs/court/case.json --review outputs/court/review.json --out outputs/court/second
 ~~~
 
+如果只想改点过的面，给上面的命令加 `--local-from outputs/court/first`，另选一个新输出目录。局部模式冻结其余面的材质，按相邻决定重算接缝，记录改变的面和像素。需要全图重新学习时，沿用上面的普通命令。
+
+已有独立手填分层的项目，可在出图后运行 [差异评估](workflow_v3/README.md#局部改判与独立评估)，区分混合面、未采样面、线下补色和范围以外的损失。参考图只进入独立评估程序。
+
 检查 `audit.json` 的 `failed`、`missingRequired`、`blockedCadFaces` 和 `unknownPixels`。配置好 Photoshop 和莆田样式库后，使用新目录并追加 `--photoshop`，可在复核页切换到真实出图效果。当前版本始终保留未审签状态。
 
 道路需要伸出红线时，用[场外接驳复核](workflow_v3/README.md#地块与场外接驳)先选显示范围，再给道路确认材质。这样可以保留铺装与入口的关系，场外采样也不会改变地块内训练。导出时核对主图、预览和可选的淡显对照图是否沿用 PSD 的 RGB 色彩配置。

@@ -100,12 +100,14 @@ tests/test_cad.py
 tests/test_cad_evidence.py
 tests/test_cad_scale.py
 tests/test_decision_proofs.py
+tests/test_evaluation.py
 tests/test_export_properties.py
 tests/test_exterior.py
 tests/test_historical_properties.py
 tests/test_install_skill.py
 tests/test_ledger_gaps.py
 tests/test_lisp_integrity.py
+tests/test_local_review.py
 tests/test_paving.py
 tests/test_proofs.py
 tests/test_psd_contracts.py
@@ -127,9 +129,11 @@ workflow_v3/cad/extract.py
 workflow_v3/cad/geometry.py
 workflow_v3/checks.py
 workflow_v3/continuity.py
+workflow_v3/evaluate_revision.py
 workflow_v3/export.jsx
 workflow_v3/exterior.py
 workflow_v3/layers.py
+workflow_v3/local_review.py
 workflow_v3/master.py
 workflow_v3/photoshop.py
 workflow_v3/planting.py

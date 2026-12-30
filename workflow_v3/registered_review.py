@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from studio.common import CODES, MATERIALS, load, rgb, save
+from studio.common import CODES, MATERIALS, load, rgb, save, hash_file
 from studio.ground import PENDING
 
 
@@ -123,6 +123,10 @@ def write_review(dest,line,owners,values,material,legend,xy,stats,queue,observat
         data['exteriorIndex']=base64.b64encode(buf).decode('ascii')
     if 'firstExteriorFace' in audit:
         data['firstExteriorFace']=audit['firstExteriorFace']
+    if not scope and 'materialDigest' in audit:
+        data['reviewBase']=dict(faces=hash_file(dest/'faces.npz'),material=audit['materialDigest'])
+        if 'localEdit' in audit:
+            data['localChanges']=len(audit['localEdit']['changedFaces'])
     template=Path(__file__).with_name('registered_review.html').read_text(encoding='utf8')
     config=json.dumps(data,ensure_ascii=True,separators=(',',':')).replace('<',r'\u003c')
     html=template.replace('@@DATA@@',config)

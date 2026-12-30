@@ -36,7 +36,7 @@ footer{margin:13px 0 0}small,p{font-size:13px;color:#576e65}hr{border:none;borde
 <canvas id="lens" width="129" height="129" aria-label="原尺寸分面索引"></canvas><small id="lensNote">局部原图索引 · 橙色为当前面</small>
 <div id="status"></div><p id="signal"></p><p id="warning" class="bad"></p><label>样本决定<select id="choice"><option value="">未指定</option></select></label>
 <div class="switch"><button id="adopt">采纳建议</button><button id="clear">撤回样本</button></div>
-<p id="count"></p><p id="instructions">选项只改变样本清单。下载后用同一配置与 <code>--review</code> 重算，检查新图和通路。面内用途不一致时应先补边界、重新分面。</p>
+<p id="count"></p><p id="instructions">下载样本后用 <code>--review</code> 重算。只改选中面时加 <code>--local-from</code> 指向本版目录，保留原样本。面内有多种用途时先补边界。</p>
 <hr><h2>本轮检查</h2><ul id="checks"></ul><small id="detail"></small><p id="conflicts"></p><p id="hints">建议图仅作分类示意。点图或局部放大区按原始像素查询。深灰为边界或范围外，细窄区域可按编号定位。最终效果以 Photoshop 出图为准。</p>
 </aside></main>
 <script>
@@ -61,6 +61,7 @@ text('conflicts','分面待核 '+data.mixed.length+' · 几何拒判 '+data.bloc
     (data.blocked.length?'。缺少必采类别 '+data.blocked.map(k=>data.legend[k]).join('、')+'，暂停模型外推。':'')+
     (data.untrained.length?'。图例内尚未采样的类别有 '+data.untrained.map(k=>data.legend[k]).join('、')+'。该图不一定含有全部类别。':''));
 const isScope=Boolean(data.exteriorIndex);
+if(data.localChanges!=null)document.querySelector('header b').textContent='改判 '+data.localChanges+' 面 · 未审签';
 let overlay=null;
 function updateScope(){
   if(!isScope)return;
@@ -214,7 +215,7 @@ function collectSamples(original,prior,decisions,rows){
 }
 $('save').onclick=()=>{
   const samples=collectSamples(data.original,data.known,known,row);
-  const out=JSON.stringify({source:data.source,owners:data.owners,samples},null,2);
+  const out=JSON.stringify({source:data.source,owners:data.owners,samples,reviewBase:data.reviewBase},null,2);
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([out],{type:'application/json'}));a.download=isScope?'extension.json':'review.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),10000);dirty=false;if(current)select(current)

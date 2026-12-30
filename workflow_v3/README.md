@@ -86,6 +86,39 @@ python -X utf8 -B registered.py --verify "$case\second"
 
 `--verify` 会核对封存文件、样本、分面、域外纸白、未决和平票蒙版、限定通路以及宿主成品集合。离线核验使用已有 Photoshop 回执，不启动宿主、不验证签名，也不替代设计审签。逐面复核始终输出 `releaseReady=false`。任何真实新图都需单独评估配准、覆盖、错填、漏填和未采样面。
 
+## 局部改判与独立评估
+
+离线核验会按分面决定重放接缝传播，独立检查平票、不可达格、补孔和几何争议的范围。新版本保留 `source-inputs.json` 和启用补孔时实际用到的 `protect-*.png`，绑定建筑、地块线、洞口、墙体的原输入。它们也属于项目资料。回执 `strokeReplay=complete` 指具备这些核验依据。旧包缺少静态保护证据时返回 `legacy-geometry`，只能重算传播并核对所报补孔的几何条件。对旧包需要同等核实时，从原输入生成新目录。
+
+先用同一项目的离线页下载完整样本。只修改现场指出的面时选局部模式。原版和新版的来源、分面、必采类、传播、补孔和检查项须一致。旧格式可追加样本，修改旧决定需使用带版本信息的复核页。保留所有已采样面。需要撤销旧样本、调整几何或重新训练时用前一节的普通重算流程。
+
+~~~powershell
+python -X utf8 -B registered.py "$case\case.json" --review "$case\review.json" --local-from "$case\draft" --out "$case\local"
+python -X utf8 -B registered.py --verify "$case\local"
+~~~
+
+局部模式不拟合新模型。只覆盖样本明确指定的面，其他面内部材质按原版冻结。线下补色随相邻决定更新，争议面和相关接缝不能作为连通证据。若原来一个面就同时跨了两种材质，仍先补边界。新目录的 `audit.json` 中 `localEdit` 分开记录新增采样面、实际改色面、变化像素与其中的接缝像素。封存同时保留父版决定表、材质图、审计和摘要，供离线复核。同样本重复执行可以没有变化。其他图层、样式和效果的改变需另外审查。
+
+**已封存的出图才进入误差分析。** 以下命令将配置和报告写到版本目录外。PowerShell 用 UTF-8 保存 JSON。评估文件中的 truth 路径相对于配置文件。先把真正独立的参考编号图放入该目录，确认图框、版本、比例和图例，模板不会自动完成几何配准。
+
+~~~powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+python -X utf8 -B evaluate_revision.py "$case\local" --template | Set-Content -Encoding utf8 "$case\evaluation.json"
+python -X utf8 -B evaluate_revision.py "$case\local" --reference "$case\evaluation.json" | Set-Content -Encoding utf8 "$case\loss.json"
+~~~
+
+参考图为同尺寸单通道 uint8 的 PNG 或 NPY，使用本项目的材质编号。0 代表确知的留白，255 代表参考未知。未知处不计命中，另列是否发生着色。不能直接拿 RGB 合成效果图评分。程序拒绝把本版文件直接用作真值，完全相同的外部内容会标记 `identicalToOutput`。来源指纹、图例和像素摘要都无法证明外部参考是独立制作的，因此 `independenceVerified` 和 `releaseReady` 保持为假。
+
+| 项目 | 口径 |
+| --- | --- |
+| total | 材质命中除以实材和多填之和。无分母时留空。始终单列错、漏、多填面积。 |
+| regions | 显示范围外、地块与延伸范围内各自的线下、已采样、未采样区域。七组互斥。 |
+| interiors | 按是否采样统计整个面。一个面只能给一种材质时，已知像素减去最多的类别像素是最小错误数。 |
+| decomposition | 范围外损失、线稿带损失、面内最少损失、已采样和未采样面可通过改判减少的额外损失。五项相加严格等于总错误数。 |
+| worst | 已知参考中损失最大的 20 个面，按编号回到离线页检查。程序不会自动将参考写回项目。 |
+
+对比两次复核时，要固定同一批未参与两次取样的面再比较。只从新版未采样集合中移除困难面，就可能产生误导性的提升。分割、图层效果、打印尺寸、实际通行宽度和设计签认仍应分开验收。
+
 ## 地块与场外接驳
 
 从矢量图开始时，`site` 可包含多个闭合多段线及独立线段围合的地块、孔洞和内岛。相同边界只计一次，嵌套按深度奇偶交替填充。纯线段沿用节点容差，混合输入的松散线段需自行闭合。独立地块可共边，冲突的重叠圈或孔洞会阻止生成。若旧图曾漏算地块或孔洞，应从源图重建并复核样本。

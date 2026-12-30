@@ -3,13 +3,15 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 import ezdxf
+import numpy as np
 from hypothesis import given, settings, strategies as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'workflow_v3'))
-from registered import run
-from studio.common import CODES, load, read, write
+from registered import run, verify_revision
+from studio.common import CODES, hash_file, load, read, save, write
 from studio.ground import PENDING
 
 
@@ -38,6 +40,39 @@ def scenario(root, entities, point, *, reverse=False, extra=None):
 
 
 class DeclaredEvidence(TestCase):
+    @given(st.integers(0, 7), st.booleans(), st.booleans())
+    @settings(max_examples=8, deadline=None)
+    def test_mixed_face_dispute_cannot_disappear_from_a_local_child(self, dx, reverse, remove_record):
+        x = 20 + dx
+        def one_mixed_face(area, owners, n, prepared):
+            flags = np.zeros(n, bool)
+            flags[owners[20, x]] = True
+            return np.full(n, PENDING, np.uint8), flags, [], {}
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            cfg = scenario(root, [('铺装边界', rectangle(10, 10, 40, 40))], [x, 20], reverse=reverse)
+            with patch('registered.geometric_votes', side_effect=one_mixed_face):
+                run(cfg, root/'initial')
+            obs = read(root/'initial/review-template.json')
+            obs['samples'] = [[x, 20, CODES['hard']]]
+            write(root/'review.json', obs)
+            out = root/'child'
+            audit = run(cfg, out, review=root/'review.json', local_from=root/'initial')
+            self.assertEqual(verify_revision(out)['failed'], 1)
+            disputed = load(out/'disputed.png')
+            self.assertEqual(disputed[20, x], 255)
+            disputed[20, x] = 0
+            save(out/'disputed.png', disputed)
+            audit['disputedPixels'] -= 1
+            audit['failed'] = 0
+            audit['checks'][0]['passed'] = True
+            if remove_record:
+                audit.update(splitCandidates=[], mixedFaces=0, sampledMixedFaces=0)
+            write(out/'audit.json', audit)
+            write(out/'seal.json', {p.name: hash_file(p) for p in out.iterdir() if p.name != 'seal.json'})
+            with self.assertRaises(ValueError):
+                verify_revision(out)
+
     @settings(max_examples=8, deadline=None)
     @given(st.integers(0, 9), st.booleans(), st.sampled_from(['water_path', 'kerb_only']))
     def test_geometric_veto_survives_training_on_two_other_interiors(self, dx, reverse, reason):

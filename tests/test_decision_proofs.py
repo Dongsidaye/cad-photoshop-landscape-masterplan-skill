@@ -22,6 +22,47 @@ def resolved(marked, mixed, has_hint, model, hint, missing):
 
 
 class DecisionProofs(unittest.TestCase):
+    def test_zero_owner_does_not_prove_domain_and_small_gaps_can_touch_edges(self):
+        owner, parent, child = z.Bools('has_owner old_domain new_domain')
+        valid = [z.Implies(owner, parent), z.Implies(owner, child)]
+        self.prove(valid + [z.Not(parent), child], z.Not(owner))
+        self.prove(valid + [z.Not(parent), parent == child], z.Not(child))
+        x, y, w, h, width, height, size, cap = z.Ints('x y w h width height size cap')
+        box = [x >= 0, y >= 0, w > 0, h > 0, x+w <= width, y+h <= height, size > 0, size <= cap]
+        inset = z.And(x > 0, y > 0, x+w < width, y+h < height)
+        # A single pixel next to a changed stroke can still be a boundary opening.
+        self.prove(box + [width == 9, height == 3, x == 4, y == 0, w == 1, h == 1, size == 1, cap == 2],
+                   z.Not(inset))
+        px, py = z.Ints('px py')
+        self.prove(box + [inset, x <= px, px < x+w, y <= py, py < y+h],
+                   z.And(px-1 >= 0, py-1 >= 0, px+1 < width, py+1 < height))
+
+    def test_local_override_has_no_implicit_retraining_and_counts_all_changes(self):
+        old, sample, previous = z.Ints('before label stale')
+        selected, protected = z.Bools('selected protected')
+        result = z.If(selected, sample, old)
+        self.prove([z.Not(selected)], result == old)
+        self.prove([selected], result == sample)
+        self.prove([], z.If(selected, sample, result) == result)
+        self.prove([], (result != old) == z.And(selected, old != sample))
+        # The same face can have a different answer on an older review page.
+        self.prove([old != previous, sample == previous, selected, protected],
+                   z.And(result != old, result == previous))
+        self.prove([z.Implies(protected, z.And(selected, sample == old)), protected],
+                   result == old)
+
+    def test_loss_partition_has_no_double_counted_gaps_or_mixed_pixels(self):
+        size, dominant, hit, gap, excluded = z.Ints('size dominant hit gaps excluded')
+        assumptions = [0 <= hit, hit <= dominant, dominant <= size, gap >= 0, excluded >= 0]
+        minimum = size - dominant
+        excess = dominant - hit
+        self.prove(assumptions, z.And(minimum >= 0, excess >= 0,
+                   minimum + excess + gap + excluded == size - hit + gap + excluded))
+        # One hit, the rest extra on known paper, can give perfect recall
+        # even though the union denominator is arbitrarily large.
+        self.prove([size > 1, hit == 1, dominant == size-1],
+                   z.And(size-hit > 0, minimum == 1, excess == size-2))
+
     def prove(self, conditions, claim):
         solver = z.Solver()
         solver.add(*conditions)

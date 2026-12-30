@@ -10,8 +10,11 @@ PENDING = 255
 
 def source_key(bands, settings):
     """Bind revision to actual inputs, units and the meaning of the numeric legend."""
-    payload = {"schema":1, "settings":settings,
-               "inputs":{name:fingerprint(a) for name,a in bands.items()}}
+    return source_from_digests({name:fingerprint(a) for name,a in bands.items()}, settings)
+
+
+def source_from_digests(inputs, settings):
+    payload = {"schema":1, "settings":settings, "inputs":inputs}
     encoded=json.dumps(payload,sort_keys=True,allow_nan=False,separators=(",",":")).encode()
     return hashlib.sha256(encoded).hexdigest()
 

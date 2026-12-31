@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 import subprocess
 import sys
 import unicodedata
 import uuid
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from workflow_v3.cad.console_session import file_prompt, isolated_args, locate_core_console as accoreconsole_path
 
 
 CLASSES = ("building", "hard_light", "hard_medium", "hard_dark", "hard", "runway", "lawn", "shrub", "water")
@@ -17,9 +21,9 @@ LISP_DIRECTORY = Path(__file__).resolve().parent
 # Digests of the released helpers after CRLF normalization. Update deliberately
 # with the corresponding bundled source change.
 LISP_DIGESTS = {
-    "inspect_dwg.lsp": "291a97aeae9a706ba7e9de419bb1f7d2090ea8d63b808b1a011907f6274c15e2",
-    "prepare_plot.lsp": "2820c49822727ee31bb00754fb97c568c40684ea9d7e9dd4309cc8b48a637c33",
-    "plot_hard_hatches.lsp": "03a7030c6b90fec4306584423f31be27db0255b1671230e482194dd0b6fd03ba",
+    "inspect_dwg.lsp": "8c79fcb36b295a3ab30287c4ef819cf4ec8b17daf89495cd8c9325f70be32083",
+    "prepare_plot.lsp": "d5d903ed7459c3640ecb5e2cfa615ff6f20e04775b6deb5274d9b70d2fb8fa63",
+    "plot_hard_hatches.lsp": "dc960db2903b80242a5d2fdf06e9358277ac1c90034b2651244bd7f77b67e8a7",
 }
 
 
@@ -39,19 +43,6 @@ def load_pikepdf():
     return pikepdf
 
 
-def accoreconsole_path(explicit: str | None = None) -> Path:
-    candidates = [
-        Path(explicit) if explicit else None,
-        Path("D:/cad2025/AutoCAD 2025/accoreconsole.exe"),
-        Path("C:/Program Files/Autodesk/AutoCAD 2025/accoreconsole.exe"),
-        Path("C:/Program Files/Autodesk/AutoCAD 2024/accoreconsole.exe"),
-    ]
-    for candidate in candidates:
-        if candidate and candidate.exists():
-            return candidate
-    raise FileNotFoundError("AutoCAD Core Console was not found")
-
-
 def read_text_auto(path: Path) -> str:
     data = path.read_bytes()
     for encoding in ("utf-8-sig", "utf-8", "gb18030", "mbcs"):
@@ -65,6 +56,14 @@ def read_text_auto(path: Path) -> str:
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def checked_frame(frame):
+    if (not isinstance(frame, (list, tuple)) or len(frame) != 4
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in frame)
+            or frame[0] >= frame[2] or frame[1] >= frame[3]):
+        raise ValueError("Expected a finite, non-degenerate model-space frame")
+    return frame
 
 
 def cad_script_argument(value: str, field: str) -> str:
@@ -108,7 +107,9 @@ def bundled_lisp_commands(*names: str) -> tuple[str, ...]:
             raise RuntimeError(f"Bundled AutoLISP integrity check failed: {name}")
         loads.append(f"(load {lisp_string(path.as_posix(), 'bundled AutoLISP helper')})")
     trusted_path = lisp_string(";" + value, "bundled AutoLISP directory")
-    return (f'(setvar "TRUSTEDPATHS" (strcat (getvar "TRUSTEDPATHS") {trusted_path}))', *loads)
+    return ('(setq cpv2-prior-trust (getvar "TRUSTEDPATHS"))',
+            f'(setvar "TRUSTEDPATHS" (strcat (getvar "TRUSTEDPATHS") {trusted_path}))', *loads,
+            '(setvar "TRUSTEDPATHS" cpv2-prior-trust)')
 
 
 def decode_console(data: bytes) -> str:
@@ -128,11 +129,9 @@ def run_accoreconsole(dwg: Path, script: Path, executable: str | None, timeout: 
     working = source.with_name(f".{source.stem}.codex-{token}{source.suffix}")
     shutil.copy2(source, working)
     try:
-        result = subprocess.run(
-            [str(accoreconsole_path(executable)), "/i", str(working), "/s", str(script.resolve())],
-            capture_output=True,
-            timeout=timeout,
-        )
+        with isolated_args(accoreconsole_path(executable), working, script) as command:
+            result = subprocess.run(command, capture_output=True, timeout=timeout,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     finally:
         prefix = f".{source.stem}.codex-{token}"
         for candidate in source.parent.iterdir():

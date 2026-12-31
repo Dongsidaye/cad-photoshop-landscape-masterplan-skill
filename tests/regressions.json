@@ -13,14 +13,21 @@
       "trigger": "启用 SECURELOAD 且技能目录尚未受信。",
       "impact": "控制台退出后可能没有生成清单。",
       "cause": "随附 LISP 未被宿主加载。",
-      "mitigation": "在子进程保留既有 TRUSTEDPATHS 并附加随附目录，随后检查本次清单。",
+      "mitigation": "独立进程使用临时配置。加载随附文件前保留既有信任串，加载后还原，最终还需收到完整清单。",
       "invariant": "生成的脚本仅扩充随附目录并加载解析后的文件，沉默退出时不提交清单。",
       "counterexample": "使用图框 F，模拟控制台正常返回而不写 TSV。",
       "limit": "模拟不验证真实控制台策略、签名或目录不可写。",
       "properties": [
         "test_ledger_gaps.HistoricalCadGaps.test_inspection_trusts_bundled_directory_and_requires_its_output"
       ],
-      "audit_heading": "AutoLISP trusted paths"
+      "audit_heading": "AutoLISP trusted paths",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_trust_preserves_prior_entries_and_silence_cannot_publish",
+          "scope": "离线交叉枚举两种既有信任串和两种控制台回执。核对脚本读取并保留原串，只追加规范随附目录，随后加载已知 LISP。静默或只有上一次结果时不发布本轮清单。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "source-dwg",
@@ -41,7 +48,14 @@
       "properties": [
         "test_cad.Cad.test_console_only_operates_on_working_copy"
       ],
-      "audit_heading": "Source DWG mutation"
+      "audit_heading": "Source DWG mutation",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_copy_isolates_host_write_through_normal_failure_and_timeout",
+          "scope": "子进程替身依据实际 /i 参数覆盖合成绘图、写入同名前缀备份，枚举正常返回、非零退出与进程超时。三条路径均保留原图和已有备份，只清理同轮临时图及备份。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "empty-layer",
@@ -63,7 +77,14 @@
       "properties": [
         "test_ledger_gaps.HistoricalCadGaps.test_missing_pdf_layers_require_explicit_zero_frame_count"
       ],
-      "audit_heading": "Empty or out-of-frame requested layers"
+      "audit_heading": "Empty or out-of-frame requested layers",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_optional_layer_requires_a_typed_zero_and_registered_frame",
+          "scope": "枚举图框、可选请求层和第二可选实存层的 OCG 有无，以及九种框内计数记录。真实 pikepdf 文件的产物状态须符合接受表，成功时读取 OCG 开关复核，只有整数零可为缺失非图框层免责。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "site-exterior",
@@ -87,7 +108,14 @@
         "test_ledger_gaps.HistoricalCadGaps.test_closed_neighbor_is_excluded_when_site_role_exists",
         "test_ledger_gaps.HistoricalCadGaps.test_closed_site_does_not_expand_to_nearby_off_site_land"
       ],
-      "audit_heading": "Plot-frame exterior classified as landscape"
+      "audit_heading": "Plot-frame exterior classified as landscape",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_exact_parcel_excludes_neighbor_in_old_expansion_belt",
+          "scope": "260×260 合成地块，轴对齐边界缺三像素。旧式 48 像素扩张覆盖邻地评价内核过半，生产恢复掩膜逐像素等于原矩形，生产分类只留下场内种子。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "selection-leak",
@@ -110,7 +138,14 @@
         "test_a1_properties.A1PhotoshopProperties.test_classification_jsx_reports_each_failed_fill_once",
         "test_raster.Raster.test_wand_follows_fixed_seed_range_and_respects_barrier"
       ],
-      "audit_heading": "1. Internal selection leakage"
+      "audit_heading": "1. Internal selection leakage",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_broken_partition_reaches_neighbor_without_touching_frame",
+          "scope": "四连通栅格样例。隔断开一像素后魔棒连到相邻地块且合并区不碰图边，生产 JSX 边框比较函数拒绝超过三像素容差的合并框。未运行 Photoshop。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "pdf-optional-content",
@@ -132,7 +167,14 @@
       "properties": [
         "test_a1_contracts.A1Contracts.test_optional_content_exact_partition"
       ],
-      "audit_heading": "2. PDF Optional Content compatibility"
+      "audit_heading": "2. PDF Optional Content compatibility",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_visibility_partitions_indirect_objects_even_with_repeated_names",
+          "scope": "三种已知名称及一种未知名称的全部 16 个请求子集，源 PDF 有两个同名但对象编号不同的 OCG。按 PDF 对象编号核对 ON、OFF 和 Order，未知请求单列且移除 AS。未检验宿主渲染。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "a1-resource",
@@ -154,7 +196,14 @@
       "properties": [
         "test_cad.Cad.test_timeout_never_resubmits"
       ],
-      "audit_heading": "3. A1 600 dpi resource pressure"
+      "audit_heading": "3. A1 600 dpi resource pressure",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopRunnerProofs.test_transport_timeout_does_not_repeat_and_handles_current_markers",
+          "scope": "在存在或不存在旧标记时，替身模拟超时后立即成功、明确失败、晚到及无回执。入口只调用宿主一次，按本轮回执放行、等待或拒绝。未测真实 A1 资源峰值。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "solid-texture",
@@ -176,7 +225,14 @@
       "properties": [
         "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
       ],
-      "audit_heading": "4. Solid CAD hatches in texture roles"
+      "audit_heading": "4. Solid CAD hatches in texture roles",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopActionProofs.test_solid_texture_overlays_stay_under_the_declared_layer_opacity",
+          "scope": "离线执行导出的分类和终稿 JSX，穷举九种纹理的 512 个子集。独立表核对分类不移动纹理、特定覆盖替换通用层及实际摆放的透明度上限。白底上单个全黑叠层的普通线性混色仅作有限模型。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "semantic-alias-and-nested-site",
@@ -200,7 +256,14 @@
         "test_a1_properties.A1CadProperties.test_first_floor_only_expands_supported_xrefs_on_explicit_opt_in",
         "test_a1_properties.A1CadProperties.test_nested_site_mask_closes_larger_dashed_ring"
       ],
-      "audit_heading": "5. Open or duplicated semantic layers"
+      "audit_heading": "5. Open or duplicated semantic layers",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_fullwidth_alias_and_nested_repair_preserve_distinct_candidates",
+          "scope": "全角、半角候选在六种层顺序下检验规范名优先，缺规范名时接受别名。另有合成嵌套地块，无修补仅能封内环，而生产修补保留内环和环间点并排除纸边。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "clipboard-drift",
@@ -223,7 +286,14 @@
         "test_a1_contracts.A1Contracts.test_alignment_is_registration_and_page_geometry_not_ink",
         "test_a1_properties.A1PhotoshopProperties.test_workspace_import_save_as_binds_the_active_psd"
       ],
-      "audit_heading": "6. Clipboard-centering drift"
+      "audit_heading": "6. Clipboard-centering drift",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_unequal_ink_extents_are_imported_by_direct_layer_duplication",
+          "scope": "同为 100×100 的模拟文档使用不对称稀疏墨迹，按画布居中粘贴模型会产生位移。生成 JSX 在模拟宿主直接复制到目标，记录的原图层坐标不变。实际 Photoshop 的坐标行为未验证。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "cross-class",
@@ -245,7 +315,14 @@
         "test_ledger_gaps.HistoricalCadGaps.test_water_texture_names_do_not_enter_hard_roles",
         "test_cad.Cad.test_semantic_precedence_and_registration"
       ],
-      "audit_heading": "7. Cross-class evidence contamination"
+      "audit_heading": "7. Cross-class evidence contamination",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_broad_paving_match_alone_would_consume_water",
+          "scope": "普通铺装、水景铺装与水底铺装层名的 24 种排列。去掉排除规则的宽匹配混入水景，默认配置把两种普通层与两种水景层分别保留在对应证据角色。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "raster-disagreement",
@@ -267,7 +344,14 @@
       "properties": [
         "test_a1_properties.A1PhotoshopProperties.test_classification_jsx_reports_each_failed_fill_once"
       ],
-      "audit_heading": "8. Analysis/Photoshop raster disagreement"
+      "audit_heading": "8. Analysis/Photoshop raster disagreement",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_equal_extrema_hide_a_same_canvas_sampling_difference",
+          "scope": "两个同画布四连通掩膜仅在内部 3×3 孔处有差异，魔棒选区差九像素但四个极值相同，生产 JSX 边框比较函数在零容差仍接受。此反例界定边框门禁的局限，未模拟真实抗锯齿。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "reference-pixels",
@@ -289,7 +373,14 @@
       "properties": [
         "test_ledger_gaps.HistoricalStyleGap.test_style_transfer_changes_effects_without_transplanting_geometry"
       ],
-      "audit_heading": "9. Reference PSD geometry contamination"
+      "audit_heading": "9. Reference PSD geometry contamination",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopActionProofs.test_style_copy_preserves_pointwise_target_geometry",
+          "scope": "执行实际样式模板，替身给参考和目标放入互斥像素、不同蒙版及不同偏移。只允许 CpFX 与 PaFX 动作，断言目标几何逐项不变且新模板是空白，依赖替身中这两种宿主动作的约定。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "lawn-shrub",
@@ -311,7 +402,14 @@
         "test_cad.Cad.test_semantic_precedence_and_registration",
         "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
       ],
-      "audit_heading": "10. Lawn/shrub semantic collapse"
+      "audit_heading": "10. Lawn/shrub semantic collapse",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_lawn_and_shrub_survive_layout_transposition",
+          "scope": "两个合成封闭地块各含独立草坪或灌木图案。坐标轴交换前后，生产分类各给一类一个区域，相应种子跟随原地块。未验实际宿主导出。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "baked-lineweights",
@@ -333,7 +431,14 @@
       "properties": [
         "test_cad.Cad.test_native_plots_use_same_window_and_reject_stale_pdf"
       ],
-      "audit_heading": "11. Baked AutoCAD lineweights"
+      "audit_heading": "11. Baked AutoCAD lineweights",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_cad_plot_protocol_uses_thin_strokes_in_every_default_native_entry",
+          "scope": "离线解析横、竖、方图框的四个实际默认打印脚本，按 -PLOT 提示顺序核对同一窗口和线宽 N。显式打开线宽的主图作阳性对照。未测真实 AutoCAD PDF 墨迹。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "runway",
@@ -355,7 +460,14 @@
         "test_cad.Cad.test_semantic_precedence_and_registration",
         "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
       ],
-      "audit_heading": "12. Runway misclassification"
+      "audit_heading": "12. Runway misclassification",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_smaller_runway_evidence_beats_stronger_generic_hardscape",
+          "scope": "一个合成封闭地块。仅硬质证据时为硬地，加入生产计数不到硬质五分之一的跑道证据后改判跑道，边框与种子不变，硬质类无重复区域。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "wide-boundaries",
@@ -378,7 +490,14 @@
         "test_a1_properties.A1PhotoshopProperties.test_classification_jsx_reports_each_failed_fill_once",
         "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
       ],
-      "audit_heading": "13. Wide CAD boundary voids"
+      "audit_heading": "13. Wide CAD boundary voids",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_wide_display_line_splits_its_raster_but_cannot_split_the_job",
+          "scope": "水平宽 15 像素的显示线足以截断四连通选区。生产流程在统一闭合辅助与证据不变时，加入显示线稿后输出的硬地区域边框与种子保持一致。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "hatch-guessed-tone",
@@ -399,7 +518,14 @@
       "properties": [
         "test_cad.Cad.test_hatches_must_have_one_explicit_owner"
       ],
-      "audit_heading": "14. Hatch-style color guessing"
+      "audit_heading": "14. Hatch-style color guessing",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_every_small_hatch_ownership_relation_against_exact_cover",
+          "scope": "三个实际样式对三个材质的 512 种显式所有权关系。独立精确覆盖判据要求每样式唯一归属且每材质有样式，另核验同名样式与样本重复不会改变有效归属和计数。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "physical-pdf-drift",
@@ -424,7 +550,14 @@
         "test_a1_contracts.A1Contracts.test_physical_hatch_exports_keep_frame",
         "test_a1_contracts.A1Contracts.test_alignment_is_registration_and_page_geometry_not_ink"
       ],
-      "audit_heading": "15. Object-isolated PDF drift"
+      "audit_heading": "15. Object-isolated PDF drift",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_physical_hatch_pdf_detects_rotation_and_box_changes",
+          "scope": "合成单页 A1 主图与 Hatch PDF 共用图框记录且内容相同。分别改变 Rotate、CropBox 或 MediaBox，无须改变墨迹即可触发生产配准拒绝。未检验实际打印机与宿主。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "first-floor-alias",
@@ -448,7 +581,14 @@
         "test_cad.Cad.test_first_floor_exact_or_explicit_alias",
         "test_a1_properties.A1CadProperties.test_first_floor_only_expands_supported_xrefs_on_explicit_opt_in"
       ],
-      "audit_heading": "16. Missing first-floor drawing layer"
+      "audit_heading": "16. Missing first-floor drawing layer",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_first_floor_native_alias_and_matching_xrefs_are_distinct",
+          "scope": "固定候选集遍历规范名和别名的四种出现场景及四个 Xref 的全部排列。显式批准层按末级名称匹配支持的 Xref，缺标志、false、整数 1 与 true 四种确认输入中仅 true 自动扩展。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "reference-resource",
@@ -471,7 +611,14 @@
         "test_a1_properties.A1ReportProperties.test_finalize_only_opens_workspace_with_all_current_reports",
         "test_cad.Cad.test_timeout_never_resubmits"
       ],
-      "audit_heading": "17. Reference PSD memory exhaustion"
+      "audit_heading": "17. Reference PSD memory exhaustion",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopRunnerProofs.test_finalize_report_gate_covers_each_required_class_before_open",
+          "scope": "逐一将九类中的任一报告改成缺失、过期、未完成或含错误，验证拒绝时尚未连接宿主。报告均合格且未请求参考 PSD 时执行预检、恢复和终稿，模拟终稿超时后收到当轮产物，只提交一次。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "visual-gray-intent",
@@ -498,7 +645,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_equal_observations_cannot_identify_designer_intent",
-          "scope": "只证明相同观测无法区分两种不同意图。"
+          "scope": "只证明相同观测无法区分两种不同意图。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -528,7 +676,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_completed_is_weaker_than_success",
-          "scope": "只证明完成与成功是不同的布尔谓词。"
+          "scope": "只证明完成与成功是不同的布尔谓词。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -557,7 +706,14 @@
         "test_lisp_integrity.LispIntegrity.test_only_named_helper_in_unambiguous_canonical_directory_can_be_trusted",
         "test_lisp_integrity.LispIntegrity.test_script_control_characters_fail_before_any_console_call"
       ],
-      "audit_heading": "20. Trusted AutoLISP directory injection"
+      "audit_heading": "20. Trusted AutoLISP directory injection",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_lisp_acceptance_distinguishes_line_endings_integrity_and_bundle_location",
+          "scope": "限定临时安装夹及单一已知助手，交叉检查规范和非规范路径、缺失、LF、CRLF 和无害注释改动，并验证未登记助手和字符串转义。验证前提包括受控的验证代码与摘要，未模拟检查后替换。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "sparse-ink-registration",
@@ -579,7 +735,14 @@
         "test_a1_contracts.A1Contracts.test_alignment_is_registration_and_page_geometry_not_ink",
         "test_a1_properties.A1PhotoshopProperties.test_workspace_import_save_as_binds_the_active_psd"
       ],
-      "audit_heading": "21. Aggregate ink-bounds false alignment failure"
+      "audit_heading": "21. Aggregate ink-bounds false alignment failure",
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_sparse_ink_bbox_is_not_a_registration_signature",
+          "scope": "两个合成单页 A1 PDF 墨迹横向跨度相差百倍以上且页框相同，生产验收通过。移除语义清单中的公共图框记录后拒绝。未渲染墨迹或测量真实宿主对叠。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "texture-rollback",
@@ -601,7 +764,14 @@
       "properties": [
         "test_historical_properties.HistoricalPhotoshopProperties.test_semantic_fill_commits_before_independent_cad_texture_placement"
       ],
-      "audit_heading": "22. Texture-mask transaction rollback"
+      "audit_heading": "22. Texture-mask transaction rollback",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopActionProofs.test_mask_unavailable_and_later_placement_failure_leave_prior_fill_saved",
+          "scope": "一块接受、一块拒绝。将掩模动作设为不可用，再单独让终稿在第一层纹理摆放后遇到第二层移动失败。分类不调用掩模且已保存，失败的终稿不另存 PSD 或 JPG。仅验证替身操作轨迹及报告。",
+          "kind": "counterexample"
+        }
+      ]
     },
     {
       "id": "style-hierarchy",
@@ -626,7 +796,14 @@
         "test_psd_contracts.PSDContracts.test_light_labels_strength_phase_and_order",
         "test_psd_contracts.PSDContracts.test_removing_any_embedded_pattern_is_detected"
       ],
-      "audit_heading": "23. Reference PSD hierarchy drift"
+      "audit_heading": "23. Reference PSD hierarchy drift",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopActionProofs.test_style_resolution_is_unique_within_a_rank_and_order_invariant",
+          "scope": "按原路径、生成精确名、生成旧前缀三个候选层级交叉枚举零至两个匹配，并逆序复测，保留同名错误类型干扰。用独立候选数判据核对高位唯一优先，重复生成精确名不得降级为任意前缀项。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "workspace-save-copy",
@@ -648,7 +825,14 @@
       "properties": [
         "test_a1_properties.A1PhotoshopProperties.test_workspace_import_save_as_binds_the_active_psd"
       ],
-      "audit_heading": "24. Save-as-copy workspace trap"
+      "audit_heading": "24. Save-as-copy workspace trap",
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopActionProofs.test_only_workspace_bind_supports_a_subsequent_save",
+          "scope": "交叉检查导入前已有绑定或尚未绑定，及是否要求保存工作区。助手 PDF 的宿主替身关闭后，实际模板的另存操作须为非副本，随后活动目标能否 save() 依独立状态表判断。",
+          "kind": "exhaustive"
+        }
+      ]
     },
     {
       "id": "layer-confirmation",
@@ -668,6 +852,13 @@
       "properties": [
         "test_ledger_gaps.HistoricalCadGaps.test_unconfirmed_run_stops_before_plotting",
         "test_a1_contracts.A1Contracts.test_unique_existing"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_plot_is_reachable_only_after_explicit_and_successful_confirmation",
+          "scope": "穷举确认开关、审批文件是否存在、验证器是否通过的八种组合，并要求执行 Photoshop。核对实际调度轨迹，三个条件齐全才到主图绘制入口，且带上本轮检查的摘要。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -689,6 +880,13 @@
       "properties": [
         "test_a1_contracts.A1Contracts.test_dwg_revision_and_mandatory_exports",
         "test_v3_contracts.Contracts.test_review_digest_mismatch"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_confirmation_binds_three_revision_records_and_all_mandatory_roles",
+          "scope": "用两个合成版本交叉比对当前字节、图层检查记录、审批记录，并逐个制造四个必需角色缺席、停用或清空。只有三处版本一致且角色齐备可生成审批产物。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -710,6 +908,13 @@
       "properties": [
         "test_a1_properties.A1CadProperties.test_site_area_plateau_after_opening_outer_parcel",
         "test_a1_properties.A1CadProperties.test_nested_site_mask_closes_larger_dashed_ring"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_stable_outer_plateau_has_no_later_jump_in_stated_envelope",
+          "scope": "五点有理数面积模型中，早段 0.11–0.24 且增幅至多 2%，外段首点 0.48–0.64、次点增幅至多 2.5%，末点相对外段首点增幅至多 5%。Z3 证明唯一大跳跃在外段首点且其后首对稳定，再以边界样例核对生产选择。",
+          "kind": "symbolic"
+        }
       ]
     },
     {
@@ -729,6 +934,13 @@
       "limit": "只验证轮廓闭合的合成样例。",
       "properties": [
         "test_a1_contracts.A1Contracts.test_enclosed_can_be_larger_than_outside"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_largest_open_component_can_be_the_interior",
+          "scope": "100×100 轴对齐闭环中，扣除边界缓冲后的精确内部仍超过总画面一半。生产掩膜与独立矩形内部逐像素一致，按面积最大判外部会误删。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -748,6 +960,13 @@
       "limit": "复杂开闭线相连仍受启发式判定限制。",
       "properties": [
         "test_a1_contracts.A1Contracts.test_repair_requires_an_interior"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_thickened_open_line_meets_area_cutoff_without_enclosure",
+          "scope": "开线在方刷膨胀后面积进入 10%–90% 门槛却没有被包围的像素，生产流程拒绝。以同一画幅可修补短缝闭环作阳性对照。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -769,6 +988,13 @@
       "properties": [
         "test_historical_properties.HistoricalInspectionProperties.test_only_result_for_current_draw_revision_can_be_published",
         "test_historical_properties.HistoricalInspectionProperties.test_overlapping_inspections_cannot_bind_another_drawings_layers"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_interleaved_inspection_ignores_stale_and_rejects_midrun_edit",
+          "scope": "在旧 TSV 和既有发布结果共存时交错两个检查调用，第二次只让第一次的专属 TSV 晚到。再让第二张图在生成合成 TSV 后变化，两次失败都不能发布第二张图的清单。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -781,13 +1007,20 @@
       ],
       "trigger": "路径上存在非空旧 PDF，本次原生打印没有更新文件。",
       "impact": "过期底稿进入同坐标工作流。",
-      "cause": "输出判断仅检查存在性。",
-      "mitigation": "比较文件大小与修改时间。",
-      "invariant": "当前原生输出必须非空且修改时间发生变化。",
+      "cause": "最初只检查文件存在，随后增加的修改时间仍不能识别是哪个作业生成的文件。",
+      "mitigation": "每次在同盘独立空目录打印。核对本次回执、文件结构、源图和目标版本后再替换。",
+      "invariant": "只修改原文件时间不能成为产出证据。私有目录本次确实生成的新 PDF 可以与旧版有同一时间戳。",
       "counterexample": "先成功写出合成 PDF，再模拟控制台沉默而保留旧文件。",
-      "limit": "修改时间不是内容版本绑定；不验证异常宿主伪造时间或内容。",
+      "limit": "能排除静默失败及误用旧文件。没有证明图中每个 CAD 对象都被正确绘出。",
       "properties": [
         "test_cad.Cad.test_native_plots_use_same_window_and_reject_stale_pdf"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_pdf_must_be_produced_in_this_invocation",
+          "scope": "枚举十种宿主行为。没有独立新产物、删除、空文件和只更新旧文件时间均不得放行。允许本次在新位置产出同内容或同时间戳的有效分层 PDF。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -811,6 +1044,13 @@
         "test_a1_properties.A1CadProperties.test_three_distinct_texture_levels_are_stable_under_permutation",
         "test_paving.TestPaving.test_fast_partition_matches_scipy",
         "test_paving.TestPaving.test_scoring_and_preview"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_three_scores_are_the_unique_zero_loss_monotone_partition",
+          "scope": "在 0–4 取三个不同整数分数，每档频数取 1、2 或 5，遍历全部输入及所有连续三档切点。唯一零误差分组与生产结果一致，另复现初始分位点重合及不足三种分数的拒绝。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -833,6 +1073,13 @@
       "properties": [
         "test_a1_properties.A1ReportProperties.test_summary_exposes_missing_shades_and_keeps_operational_errors",
         "test_a1_properties.A1ReportProperties.test_one_region_one_outcome_and_errors_block_resume"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_geometry_proofs.A1GeometryProofs.test_three_shade_summary_preserves_distinct_operational_outcomes",
+          "scope": "固定完整旧类报告与三灰异质结果，遍历三灰报告全部八种出现场景。部分出现时列全三档并拒绝完成，缺项定位准确，拒绝与执行错误分别求和。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -852,6 +1099,13 @@
       "limit": "手工直接运行仓库遗留的独立关闭脚本仍会执行其原始行为。",
       "properties": [
         "test_a1_properties.A1PhotoshopProperties.test_preflight_and_workspace_scripts_cannot_close_open_documents"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopActionProofs.test_busy_photoshop_guard_runs_before_any_host_mutation",
+          "scope": "离线执行三个脚本，独立记录文档关闭、新建、打开和首选项写入，检查 1、2、9 个既有文档都在触发这些动作前拒绝。空会话作为阳性对照抵达各自的下一步。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -872,6 +1126,13 @@
       "properties": [
         "test_ledger_gaps.HistoricalRunnerGaps.test_optional_pdf_imports_are_only_submitted_when_available",
         "test_ledger_gaps.HistoricalRunnerGaps.test_invalid_import_job_fails_before_opening_photoshop"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PhotoshopRunnerProofs.test_optional_import_plan_matches_each_subset_and_validates_before_host",
+          "scope": "穷举五个可选 PDF 各自缺席、空值或路径的 243 种配置，核对选择与顺序。用三类非法值验证各角色在 host 构造前拒绝，并对空、部分和全部可选 PDF 实测调度轨迹。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -891,6 +1152,13 @@
       "limit": "只覆盖正常文件和现有目录，写入阶段的系统故障另有边界。",
       "properties": [
         "test_publish.Publish.test_conflicts_never_clobber_local_edits"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PublishHostProofs.test_install_conflict_preserves_entire_workspace_in_either_target_order",
+          "scope": "交叉枚举两个不同安装目录的顺序、冲突目录和两种本地文件修改，以目录及字节快照证明任一冲突均使两处保持不变。只使用临时工作区。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -911,6 +1179,13 @@
       "limit": "测试使用合成包，未运行四个客户端。",
       "properties": [
         "test_historical_properties.HistoricalInstallerProperties.test_only_canonical_existing_package_files_can_be_installed"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PublishHostProofs.test_package_manifest_path_acceptance_is_a_closed_table",
+          "scope": "有限清单表覆盖父跳转、绝对及带盘符路径、反斜线、点组件、重复分隔符、尾随分隔符、重复清单项、目录、不存在项和链接到未封装文件。真实安装入口对每个反例拒绝且工作区为空，正例逐字节比对两处完整安装。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -930,6 +1205,13 @@
       "limit": "未模拟通过预检后并发篡改或断电。",
       "properties": [
         "test_historical_properties.HistoricalInstallerProperties.test_invalid_second_install_directory_blocks_first_publication"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PublishHostProofs.test_invalid_second_target_prevents_first_publication_in_every_path_prefix_case",
+          "scope": "对第二目标的三个路径前缀逐层设置普通文件作为阻挡，分别调用实际安装和只读检查。只读检查预先合法安装第一处以确保触及第二处。两类结果均验证全工作区快照未变。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -949,6 +1231,13 @@
       "limit": "测试使用合成几何和门头保护。",
       "properties": [
         "test_beds.Beds.test_beds_are_local_and_all_or_nothing"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_each_bed_can_fail_before_any_mutation_and_retry_matches_fresh_input",
+          "scope": "在三块实际由合成 CAD 锚线分出的植带中，穷举每一块面积少报一格。核对失败后标签和记录均与调用前完全相等，重试只写入独立矩形基准允许的像素，保留门头及既有草地。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -968,6 +1257,13 @@
       "limit": "验证批量绑定，文件内容评价使用替身。",
       "properties": [
         "test_publish.Publish.test_each_job_keeps_its_revision"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_batch_permutations_bind_two_distinct_revision_directories",
+          "scope": "穷举两个版本目录不同的项目与一个无版本色板的六种顺序，核对实际复制的 seal 摘要和审核接收的项目路径。验收与查看器使用替身。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -987,6 +1283,13 @@
       "limit": "检查名称验证入口，未在各文件系统实际创建保留名。",
       "properties": [
         "test_publish.Publish.test_reserved_names"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.PublishHostProofs.test_publication_rejects_reserved_names_without_case_dependence",
+          "scope": "枚举规定的 Windows 设备名及其带 PSD 后缀形式，以及四个校审保留名，对多种字母大小写验证拒绝。用合法近似名字作为对照。仅调用发布名称验证入口。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1007,6 +1310,13 @@
       "limit": "名称明确时才排除，语义不明确的线需人工判断。",
       "properties": [
         "test_ledger_gaps.HistoricalSurfaceGaps.test_hollow_drawing_layer_stays_out_of_geometry_even_when_mapped"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_hollow_xref_leaves_separation_unchanged_including_local_opening_evidence",
+          "scope": "同一外参含明确命名的中空线、可用路缘和采光井附近真实细节。逐个强制映射中空线为 kerb、wall、detail，整个结构及展示结果与删除该线相同，实际局部细节仍存在。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1032,11 +1342,13 @@
       "proofs": [
         {
           "test": "test_proofs.Proofs.test_fragmentation_preserves_decision",
-          "scope": "只证明边长可加且同材料拆分保持判决。"
+          "scope": "只证明边长可加且同材料拆分保持判决。",
+          "kind": "symbolic"
         },
         {
           "test": "test_proofs.Proofs.test_strict_majority_is_unique",
-          "scope": "只证明非负接触长度上的严格多数唯一。"
+          "scope": "只证明非负接触长度上的严格多数唯一。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1063,7 +1375,8 @@
       "proofs": [
         {
           "test": "test_proofs.Proofs.test_erase_cannot_enter_protected_or_unselected_areas",
-          "scope": "集合交在抽象模型中排除保护及未选区域。"
+          "scope": "集合交在抽象模型中排除保护及未选区域。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1091,11 +1404,13 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_point_checks_are_not_a_path_certificate",
-          "scope": "提供探针匹配而路径不通的抽象反例。"
+          "scope": "提供探针匹配而路径不通的抽象反例。",
+          "kind": "counterexample"
         },
         {
           "test": "test_proofs.Proofs.test_clipping_preserves_grid_edges",
-          "scope": "只描述裁剪前后同框内的四邻接等价。"
+          "scope": "只描述裁剪前后同框内的四邻接等价。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1122,7 +1437,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_new_paint_cannot_overwrite_a_protected_face",
-          "scope": "只证明使用保护谓词的抽象更新规则。"
+          "scope": "只证明使用保护谓词的抽象更新规则。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1150,7 +1466,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_accounting_does_not_allow_approval_by_display",
-          "scope": "仅约束模型化的签发谓词。"
+          "scope": "仅约束模型化的签发谓词。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1174,6 +1491,13 @@
         "test_review_properties.FrameProperties.test_algebraic_invertibility_does_not_validate_frame",
         "test_review_properties.FrameProperties.test_registered_pixels_match_native_cad_projection",
         "test_surface_invariants.SurfaceInvariants.test_cad_transform_round_trip"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_registration_rejects_invertible_shears_and_requires_frame_provenance",
+          "scope": "穷举右轴固定时横向剪切量为负一、零、正一，下轴纵向为正负一的六个可逆矩阵。仅合法朝向通过，再经项目构建验证删去任一图框来源字段会保留可计算配准并触发来源警告。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1200,7 +1524,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_more_barriers_only_refine_reachability",
-          "scope": "只证明删边不会创造可达路径。"
+          "scope": "只证明删边不会创造可达路径。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1227,7 +1552,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_group_evidence_is_unchanged_by_validation_labels",
-          "scope": "只证明不读取标签的抽象证据计算保持不变。"
+          "scope": "只证明不读取标签的抽象证据计算保持不变。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1251,6 +1577,13 @@
         "test_architecture_style.ArchitectureArtworkProperties.test_manifest_rejects_old_appearance_reintroduced_in_default_mode",
         "test_architecture_style.ArchitectureProperties.test_white_base_and_distinct_line_weights",
         "test_architecture_style.ArchitectureProperties.test_gate_proof_independent_of_legacy_white_files"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_legacy_gate_and_building_rgb_cannot_be_relabelled_as_new_white_mode",
+          "scope": "用同一套合成建筑和门头掩膜标识核对白底和历史两种清单。逐一替换建筑或门头的旧色、色标、不透明度及交换层序，验证拒绝。证据范围是清单外观约定。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -1275,7 +1608,8 @@
       "proofs": [
         {
           "test": "test_boundary_proofs.BoundaryProofs.test_local_fill_limit_does_not_bound_total_filled_area",
-          "scope": "给出逐组件上限并不能限制总补面量的反例。"
+          "scope": "给出逐组件上限并不能限制总补面量的反例。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1301,7 +1635,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_new_paint_cannot_overwrite_a_protected_face",
-          "scope": "模型限定保护位已知且仅写空位。"
+          "scope": "模型限定保护位已知且仅写空位。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1323,6 +1658,13 @@
       "properties": [
         "test_surface_invariants.SurfaceInvariants.test_a_kerb_alone_does_not_certify_or_imply_a_hard_island",
         "test_registered.HierarchyProperties.test_shared_lawn_kerb_never_outvotes_an_independent_paving_perimeter"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_piling_identical_linework_on_shared_kerb_cannot_substitute_for_joints",
+          "scope": "合成共边草坪和铺装，交叉比较共边重复零、一、七次与独立铺装三边的有无。重复线不能增加真实独立分隔，也不能让缺分隔的情况被认证为铺装。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1343,6 +1685,13 @@
       "properties": [
         "test_registered.HierarchyProperties.test_paving_beside_a_pool_needs_closed_support_joints_and_an_independent_other_side",
         "test_surface_invariants.SurfaceInvariants.test_mixed_shore_requires_local_resolution"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_shore_hole_open_side_and_missing_joint_independently_veto_paving",
+          "scope": "一处矩形岸线中穷举池岸闭合、铺装闭合、铺装无孔及独立分隔的十六种组合。只有四项都成立时，面才给待复核硬地，排除方案仍未决。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1367,7 +1716,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_more_barriers_only_refine_reachability",
-          "scope": "固定栅格中增加障碍不增加可达性。"
+          "scope": "固定栅格中增加障碍不增加可达性。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1388,6 +1738,13 @@
       "limit": "摘要前后相同并非跨进程强制锁，也无法证明不同文件来自同一张底图。",
       "properties": [
         "test_registered.RegisteredPipeline.test_input_arrays_are_detached_and_precision_is_never_guessed"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_mapped_storage_at_every_header_exit",
+          "scope": "遍历两种预期类型、三种输入类型、两种存储顺序和四种形状。核对返回数组不共享原文件且采用连续存储，写回原文件不会改变既有快照。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1414,11 +1771,13 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_review_is_idempotent_when_bound_and_unambiguous",
-          "scope": "固定来源、归属和无冲突观察。"
+          "scope": "固定来源、归属和无冲突观察。",
+          "kind": "symbolic"
         },
         {
           "test": "test_boundary_proofs.BoundaryProofs.test_one_sample_per_face_cannot_certify_homogeneous_truth",
-          "scope": "同一采样值可对应两个不同的面内真值。"
+          "scope": "同一采样值可对应两个不同的面内真值。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1439,6 +1798,13 @@
       "limit": "不保存编辑历史，样本修改需重算。",
       "properties": [
         "test_registered.RegisteredPipeline.test_review_download_preserves_original_samples_until_edited"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_sample_export_is_an_ordered_multiset_until_edited",
+          "scope": "两面、三个坐标、纸白与一种材质，枚举长度 0 到 3 的一致原始记录以及每个面的撤回或两种选择。实际网页导出函数保留未改样本的重复与原顺序，只为新增或改判面添加新点。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1458,6 +1824,13 @@
       "limit": "小于显示像素的面可能不可直接点到，可用队列定位。",
       "properties": [
         "test_registered.RegisteredSemantics.test_preview_index_is_the_registered_cell_centre_not_a_nearest_face"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_thumbnail_owner_centres_against_exact_integer_oracle",
+          "scope": "宽、高、边长限制分别取一至八，共 512 个网格组合。用独立整数分式计算中心采样并解码接近 24 位上界的面号，核对 2^24 明确拒绝。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1484,15 +1857,18 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_bound_sample_is_immutable_even_when_cad_disagrees",
-          "scope": "决策表达式中标记面优先。"
+          "scope": "决策表达式中标记面优先。",
+          "kind": "symbolic"
         },
         {
           "test": "test_decision_proofs.DecisionProofs.test_missing_classes_abstain_only_without_usable_surface_evidence",
-          "scope": "假设 CAD 混面不同时给均匀建议。"
+          "scope": "假设 CAD 混面不同时给均匀建议。",
+          "kind": "symbolic"
         },
         {
           "test": "test_decision_proofs.DecisionProofs.test_priority_is_stable_and_unseen_hints_are_not_model_conflicts",
-          "scope": "固定队列，保留同优先级原有次序。"
+          "scope": "固定队列，保留同优先级原有次序。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1515,6 +1891,13 @@
         "test_registered.RegisteredSemantics.test_review_signals_prioritise_rare_interiors_without_assigning_a_class",
         "test_registered.RegisteredSemantics.test_widespread_cue_gets_a_turn_before_rare_queue_exhaustion",
         "test_registered.RegisteredSemantics.test_cosmetic_review_cue_changes_priority_but_not_segmentation_or_output"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_cue_order_promotes_wide_and_rare_without_losing_unanswered_faces",
+          "scope": "固定三种稀有提示、一种触达三个面的常见提示和一个优先复核面，穷举六个待复核面的全部排列。确认常见提示在稀有提示耗尽前获得位置、所有待复核面保留，归属、面积与提示数组未改。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1539,7 +1922,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_disputed_route_matches_every_small_grid_and_needs_complete_mask",
-          "scope": "穷举 2×3 三态网格和独立路径，声明争议蒙版完整为前提。"
+          "scope": "穷举 2×3 三态网格和独立路径，声明争议蒙版完整为前提。",
+          "kind": "exhaustive"
         }
       ]
     },
@@ -1564,11 +1948,13 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_wavefront_tie_survives_union",
-          "scope": "极值保存最近来源集合是否异质。"
+          "scope": "极值保存最近来源集合是否异质。",
+          "kind": "symbolic"
         },
         {
           "test": "test_decision_proofs.DecisionProofs.test_disputed_route_matches_every_small_grid_and_needs_complete_mask",
-          "scope": "同色冲突路径的实现反例。"
+          "scope": "同色冲突路径的实现反例。",
+          "kind": "exhaustive"
         }
       ]
     },
@@ -1594,7 +1980,8 @@
       "proofs": [
         {
           "test": "test_surface_proofs.Proofs.test_stroke_codec_separates_white_from_missing",
-          "scope": "编码纸白、未决和空白来源分离。"
+          "scope": "编码纸白、未决和空白来源分离。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1620,15 +2007,18 @@
       "proofs": [
         {
           "test": "test_boundary_proofs.BoundaryProofs.test_area_partition_and_exact_scope_of_perfect_score",
-          "scope": "整数分区恒等式和满分条件。"
+          "scope": "整数分区恒等式和满分条件。",
+          "kind": "symbolic"
         },
         {
           "test": "test_boundary_proofs.BoundaryProofs.test_statistical_scope_and_display_scope_have_distinct_area",
-          "scope": "遮罩的布尔代数。"
+          "scope": "遮罩的布尔代数。",
+          "kind": "symbolic"
         },
         {
           "test": "test_decision_proofs.DecisionProofs.test_area_receipts_match_scalar_partition_for_every_pixel_state",
-          "scope": "有限逐格真值表与四种分块。"
+          "scope": "有限逐格真值表与四种分块。",
+          "kind": "exhaustive"
         }
       ]
     },
@@ -1650,6 +2040,13 @@
       "properties": [
         "test_registered.RegisteredPipeline.test_group_subtrees_and_overlay_order_are_not_interchangeable",
         "test_surface_invariants.SurfaceInvariants.test_arrows_are_not_holes_in_their_base_material"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_native_layout_order_accepts_only_contiguous_groups_and_top_facing_overlays",
+          "scope": "纸白置底，穷举一个组、组内载体、标识和根级诊断层的 24 种排列，与独立位置判据对照。组和组内载体连续且标识位于载体上方的三种排列通过。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1670,6 +2067,13 @@
       "properties": [
         "test_export_properties.SurfaceArtworkProperties.test_used_material_cannot_be_hidden_by_layer_or_ancestor",
         "test_registered.RegisteredPipeline.test_group_subtrees_and_overlay_order_are_not_interchangeable"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_used_overlay_carrier_obeys_every_ancestor_visibility",
+          "scope": "只启用标识材料时，其独立载体仍必须显示。对两级祖先和载体分别穷举可见、关闭、零透明度三态，并核对未使用的完整布局允许隐藏。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1690,6 +2094,13 @@
       "properties": [
         "test_export_properties.ProjectStyleProperties.test_same_layer_id_in_two_projects_keeps_distinct_styles",
         "test_export_properties.ProjectStyleProperties.test_equal_pattern_ids_only_deduplicate_equal_native_bytes"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_native_collisions_distinguish_pattern_content_and_project_namespace",
+          "scope": "序列化两个相同源层号的合成原生描述符和单像素图案。在同 ICC 与全局光场景下，不同来源样式并存且仅相同图案内容去重，同源同号描述符冲突和同 UUID 灰度差均拒绝。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -1710,6 +2121,13 @@
       "properties": [
         "test_export_properties.PreviewReadbackProperties.test_full_size_preview_must_match_each_pixel",
         "test_export_properties.PreviewReadbackProperties.test_scaled_preview_preserves_low_frequency_content"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_preview_identical_size_cannot_mask_a_channel_change_even_if_average_is_unchanged",
+          "scope": "RGB 原尺寸预览中跨两个扫描批次的红色通道作正负一变更，全局均值保持但校验拒绝。缩图拒绝反色，单像素偏差可通过，界定低频验收的局限。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -1730,6 +2148,13 @@
       "properties": [
         "test_export_properties.PreviewReadbackProperties.test_png_resolution_uses_integer_pixels_per_meter",
         "test_registered.RegisteredPipeline.test_large_declared_readback_limit_is_scoped_even_on_failure"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_print_quantization_half_step_and_one_axis_error",
+          "scope": "Z3 在最近整数每米像素模型中证明量化误差至多半个 0.0254 dpi 步长且向上再偏两步必超差。实际 PNG 检验 501 dpi 量化可接受、其中一轴错一步会失败，嵌套画布读取异常后上限恢复。",
+          "kind": "symbolic"
+        }
       ]
     },
     {
@@ -1752,6 +2177,13 @@
         "test_cad.Cad.test_render_all_classes_once_per_job",
         "test_raster.Raster.test_exact_alpha_rounding",
         "test_raster.Raster.test_shadow_is_clipped_union_without_wrap"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_export_phase_permutations_and_clipped_shadows_have_independent_oracles",
+          "scope": "四块线性铺装的所有排列和中间块两种锁相，与距离奇偶基准一致。两种步数的投影对全部 3×3 二值蒙版和独立平移集合对照，验证不回卷。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1776,7 +2208,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_explicit_veto_is_not_the_same_as_missing_evidence",
-          "scope": "按位并累加不同冲突，拒判、采样与模型建议的优先关系。"
+          "scope": "按位并累加不同冲突，拒判、采样与模型建议的优先关系。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1802,7 +2235,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_explicit_veto_is_not_the_same_as_missing_evidence",
-          "scope": "只证明拒判进入分面后的合并和优先关系；几何相交另以合成 DXF 验证。"
+          "scope": "只证明拒判进入分面后的合并和优先关系。几何相交另以合成 DXF 验证。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1824,6 +2258,13 @@
       "properties": [
         "test_cad_scale.CadModelUnits.test_same_wcs_geometry_keeps_transform_but_records_distinct_header_units",
         "test_cad_scale.CadModelUnits.test_missing_unitless_and_unknown_codes_remain_unverified"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_dxf_paper_scale_cannot_distinguish_units_and_loader_promotion_is_not_evidence",
+          "scope": "用同一实写 100×40 WCS 图框对照毫米、米、缺失、无单位及未知编码。纸面和变换一致而潜在工程面积差百万倍，加载器将版本升级也不能使旧头单位可信。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -1848,7 +2289,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_original_tile_index_is_lossless_while_preview_sampling_is_not",
-          "scope": "24 位编码可逆，正整数网格坐标分块不越界，二倍降采样存在反例。"
+          "scope": "24 位编码可逆，正整数网格坐标分块不越界，二倍降采样存在反例。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1874,7 +2316,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_one_psd_cannot_keep_two_inconsistent_document_contexts",
-          "scope": "同一字段不能同时精确满足两个不同的源值。"
+          "scope": "同一字段不能同时精确满足两个不同的源值。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1900,7 +2343,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_canvas_height_is_the_minimal_containing_integer",
-          "scope": "正整数商余分解的上下界，输入比值相对于已测得的图框。"
+          "scope": "正整数商余分解的上下界，输入比值相对于已测得的图框。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1921,6 +2365,13 @@
       "limit": "有界等待不能保证永久占用、没有权限或外部磁盘故障一定恢复。主要支持 Windows。",
       "properties": [
         "test_publish.Publish.test_temporary_windows_lock_never_repeats_the_job_or_replaces_a_competitor"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_publish_trace_boundaries",
+          "scope": "在七次重试上限内，按临时错误 5、32 或 33 的连续前缀长度，枚举正常返回、永久错误和竞争者先创建目标的轨迹。检查仅执行业务一次，保留获胜版本，草稿被清理。未对所有文件系统的重命名并发作保证。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1942,6 +2393,13 @@
         "test_registered.RegisteredPipeline.test_offline_receipt_binds_the_folder_and_does_not_promote_a_draft",
         "test_registered.RegisteredPipeline.test_registered_rerun_preserves_sampled_interiors_and_all_artifacts",
         "test_surface_invariants.SurfaceInvariants.test_no_unreviewed_or_incomplete_output_is_approved"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_resealed_draft_never_inherits_success",
+          "scope": "一个未决检查点的实际合成版本，遍历修改放行、审签、点检结果和重计清单四个开关。修改前三项的任意组合，即使重新封存也无法取得通过回执。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -1965,7 +2423,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_complete_receipt_needs_exact_product_membership",
-          "scope": "固定四个产品槽位和一个额外槽位，旧规则可空真。"
+          "scope": "固定四个产品槽位和一个额外槽位，旧规则可空真。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -1987,6 +2446,13 @@
       "properties": [
         "test_registered.RegisteredPipeline.test_offline_verifier_checks_registered_raster_invariants_after_resealing",
         "test_registered.RegisteredPipeline.test_offline_receipt_binds_the_folder_and_does_not_promote_a_draft"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_all_disputed_and_unknown_pixel_states",
+          "scope": "地块、显示、归属、未决、等距及争议的全部布尔组合，材质取纸白、有效、非法或未决。以单像素真值表核对 256 个状态，并逐一翻转合规状态的计数。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2010,7 +2476,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_derived_hops_saturate_without_exceeding_the_wavefront_bound",
-          "scope": "给定整数舍入结果和正上界，检验截断。"
+          "scope": "给定整数舍入结果和正上界，检验截断。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2037,7 +2504,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_complete_receipt_needs_exact_product_membership",
-          "scope": "样本值相等不推出配置身份相同。"
+          "scope": "样本值相等不推出配置身份相同。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2067,7 +2535,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_nested_ring_parity_counts_a_duplicate_once",
-          "scope": "已确定无交叉的严格包含链，证明深度奇偶变化。"
+          "scope": "已确定无交叉的严格包含链，证明深度奇偶变化。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2091,6 +2560,13 @@
         "test_site_rings.SiteRingProperties.test_open_linework_cannot_borrow_an_explicit_edge_or_frame",
         "test_site_rings.SiteRingProperties.test_crossing_linework_or_overlapping_parcels_cannot_extend_site",
         "test_site_rings.SiteRingProperties.test_chord_in_duplicate_line_boundary_cannot_erase_explicit_site"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_site_conflicts_fail_closed_in_all_orders_and_missing_edges_stay_open",
+          "scope": "穷举相邻三边的顺序，验证开放线单独不能借图框生成地块、与可借边的显式地块并存也不能扩地。再检查重叠矩形和同一外环不同孔洞的所有相对顺序。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2115,7 +2591,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_offsite_indices_are_disjoint_and_no_scope_can_teach_a_class",
-          "scope": "假设几何候选有效，保护优先且外部选择不能改变内部编号。"
+          "scope": "假设几何候选有效，保护优先且外部选择不能改变内部编号。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2141,7 +2618,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_offsite_indices_are_disjoint_and_no_scope_can_teach_a_class",
-          "scope": "在已分隔的编号区间上证明外部面不能进入内部训练。"
+          "scope": "在已分隔的编号区间上证明外部面不能进入内部训练。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2163,6 +2641,13 @@
       "properties": [
         "test_exterior.ExteriorChecks.test_selected_exterior_must_match_the_original_candidate_pixels_and_selection",
         "test_exterior.ExteriorChecks.test_one_column_exterior_is_neither_a_stroke_nor_training_data"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_exterior_equal_area_candidates_do_not_have_interchangeable_receipts",
+          "scope": "两块像素数相同、位置不同的外部候选使用真实编号图和点选绑定。仅替换显示差集、对调入选排除、改为零号或令入选排除同面，均不能通过读回。",
+          "kind": "counterexample"
+        }
       ]
     },
     {
@@ -2182,6 +2667,13 @@
       "limit": "默认保守切线，若实体误画到地界图层或 CAD 本身冲突，仍需人工核对。",
       "properties": [
         "test_exterior.ExteriorChecks.test_only_explicit_administrative_strokes_can_let_a_route_meet_the_site"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_administrative_stroke_opt_in_preserves_independent_barriers_and_binding",
+          "scope": "穷举可跨地界开关、同位置实体墙和保护区的八种组合，比较外部编号及界外相邻格。只有单独地界明确开启可跨时相邻格并入外部面，切换规则前的回执不能被复用。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2201,6 +2693,13 @@
       "limit": "形状正确不能证明坐标代表整面。",
       "properties": [
         "test_exterior.ExteriorChecks.test_malformed_observations_are_rejected_before_any_face_is_published"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_malformed_record_never_commits_a_prefix",
+          "scope": "两面一缝的 13 种合法与非法记录，枚举 2,197 个三项序列。格式错误、落在缝上及同面异材均不得使前半批样本改写建议。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2226,7 +2725,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_export_precision_bounds_interpolated_displacement_not_overlap_area",
-          "scope": "分段直线插值的位移界，面积相同而最大偏移不同的反例。"
+          "scope": "分段直线插值的位移界，面积相同而最大偏移不同的反例。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2251,7 +2751,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_local_hole_subtraction_cannot_erase_a_sibling",
-          "scope": "布尔像素合成、兄弟域保护与全局清除反例。"
+          "scope": "布尔像素合成、兄弟域保护与全局清除反例。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2272,6 +2773,13 @@
       "limit": "不推断单独交付的另一份不同离散精度源图与本图像素完全相同。",
       "properties": [
         "test_site_rings.SiteRingProperties.test_equivalent_duplicate_with_subdivided_edge_has_one_stable_raster"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_duplicate_subdivided_slope_has_real_raster_counterexample_but_stable_batch",
+          "scope": "严格共线的斜边分段在单独栅格化时确实改变像素。穷举两个轮廓各自正反方向和两种读取顺序，验证合并报告、实际矩阵均与少顶点轮廓基准完全相同。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2291,6 +2799,13 @@
       "limit": "本地文件存在不证明客户端主动加载，也不替代依赖安装和宿主验收。",
       "properties": [
         "test_publish.Publish.test_installed_reference_links_and_property_modules_resolve"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_skill_manifest_contains_the_transitive_local_targets",
+          "scope": "核对当前整个清单中的本地文档链接和可发现测试文件实际存在。在两级文档和台账的合成包中，枚举两个链接目标的四种清单状态，只有目标都列入时能安装。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2315,7 +2830,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_local_override_has_no_implicit_retraining_and_counts_all_changes",
-          "scope": "逐面覆盖的非干扰、幂等和变更集合。"
+          "scope": "逐面覆盖的非干扰、幂等和变更集合。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2341,7 +2857,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_local_override_has_no_implicit_retraining_and_counts_all_changes",
-          "scope": "同面不同版本的样本给出相反结论的反例。"
+          "scope": "同面不同版本的样本给出相反结论的反例。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2362,6 +2879,13 @@
       "limit": "本地一致性检查不构成签名或用户身份认证。",
       "properties": [
         "test_local_review.LocalReview.test_local_receipt_rebuilds_the_difference_from_frozen_evidence"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_two_face_parent_receipt_and_compatibility",
+          "scope": "八类父版改动的 256 种组合以及三像素两面上的改色、采样和原材质选择。核对冻结项、实际变化面号和像素数，追溯父版图例和原始材质。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2386,7 +2910,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_loss_partition_has_no_double_counted_gaps_or_mixed_pixels",
-          "scope": "最小损失和当前决定的额外损失不重计。"
+          "scope": "最小损失和当前决定的额外损失不重计。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2408,6 +2933,13 @@
       "properties": [
         "test_evaluation.Evaluation.test_receipt_does_not_outlive_any_changed_decision_input",
         "test_evaluation.Evaluation.test_equal_dimensions_do_not_authorize_foreign_truth_or_self_grading"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_snapshot_file_subsets_and_transient_replacement_limit",
+          "scope": "以八个快照文件的 256 种摘要匹配组合核对生产入口。结束时仍有差异必拒绝，改后恢复到相同内容无法由终点比较发现，不能证明时间段内从未变化。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2428,6 +2960,13 @@
       "properties": [
         "test_evaluation.Evaluation.test_bounded_batches_match_counts_even_when_a_face_spans_every_strip",
         "test_evaluation.Evaluation.test_errors_partition_once_even_for_unknown_paper_or_a_face_spanning_site"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_disjoint_batches_and_histogram_address_bounds",
+          "scope": "Z3 证明在 1,000,001 面表行、255 类与 3 亿像素上限内，非负直方图索引不跨行混淆，分条加法守恒，单箱计数在 int32 内。对 2×2 网格的 256 种真值和三种预算另与逐面枚举比较。",
+          "kind": "symbolic"
+        }
       ]
     },
     {
@@ -2447,6 +2986,13 @@
       "limit": "依赖可信的几何判定和版本来源，不证明材料与设计意图一致。",
       "properties": [
         "test_cad_evidence.DeclaredEvidence.test_mixed_face_dispute_cannot_disappear_from_a_local_child"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_mixed_claims_propagate_even_for_same_material_and_ties",
+          "scope": "两个已知面的 2×3 网格，穷举种子位置、障碍和 0 至 5 步距离。2,880 个结果逐格对照独立图距离。另有单一色带路径反例，靠近混合面的同色接缝不能放行。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2470,7 +3016,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_zero_owner_does_not_prove_domain_and_small_gaps_can_touch_edges",
-          "scope": "无归属格无法确定显示许可，面积上限也不能排除碰到图边的开口。"
+          "scope": "无归属格无法确定显示许可，面积上限也不能排除碰到图边的开口。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2497,7 +3044,8 @@
       "proofs": [
         {
           "test": "test_decision_proofs.DecisionProofs.test_zero_owner_does_not_prove_domain_and_small_gaps_can_touch_edges",
-          "scope": "无归属格无法确定显示许可，面积上限也不能排除碰到图边的开口。"
+          "scope": "无归属格无法确定显示许可，面积上限也不能排除碰到图边的开口。",
+          "kind": "symbolic"
         }
       ]
     },
@@ -2519,6 +3067,13 @@
       "properties": [
         "test_local_review.LocalReview.test_offline_rebinding_obeys_the_same_rule_as_generating_a_correction",
         "test_local_review.LocalReview.test_old_page_cannot_revert_an_existing_correction"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_all_two_face_rebindings",
+          "scope": "两面两材质，穷举原决定、既有标记、申请标签以及新旧或缺失版本绑定。以样本映射的包含或相等关系独立判断 432 个组合。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2538,6 +3093,13 @@
       "limit": "用封存记录核对内部一致性。确认 CAD 几何本身须重新从可信源生成。",
       "properties": [
         "test_cad_evidence.DeclaredEvidence.test_cad_replay_requires_all_dispute_roles_even_in_an_initial_revision"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_vector_index_presence_lattice",
+          "scope": "以完整零争议记录为起点，穷举两种来源与七项索引及统计保留或删除的全部 256 种组合。有 CAD 来源缺任一索引不得继续。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2558,6 +3120,13 @@
       "properties": [
         "test_registered.RegisteredPipeline.test_registered_raster_has_empty_cad_metadata_without_vector_disputes",
         "test_cad_evidence.DeclaredEvidence.test_cad_replay_requires_all_dispute_roles_even_in_an_initial_revision"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_vector_index_presence_lattice",
+          "scope": "以完整零争议记录为起点，穷举两种来源与七项索引及统计保留或删除的全部 256 种组合。空栅格来源可以全省，但不得独留统计项。",
+          "kind": "exhaustive"
+        }
       ]
     },
     {
@@ -2577,7 +3146,464 @@
       "limit": "针对核验器持有的映射。外部程序仍然可能独占文件，脱离映射也会占用一个整型网格的内存。",
       "properties": [
         "test_registered.RegisteredPipeline.test_failed_verification_releases_owner_storage_even_with_a_retained_error"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_mapped_storage_at_every_header_exit",
+          "scope": "遍历两种预期类型、三种输入类型、两种存储顺序和四种形状。分面按 int32 校验。保留错误并重写同一临时文件，确认错误维度、位深和尺寸不会残留占用。",
+          "kind": "exhaustive"
+        }
       ]
+    },
+    {
+      "id": "raster-storage-after-rejection",
+      "title": "拒绝错误线稿后仍占用原文件",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "图层数组的位深、维度或长宽有误，调用方保留完整报错。",
+      "impact": "Windows 上无法在同一路径保存修正图层，阻断再次复核。",
+      "cause": "栅格入口只在验证成功时脱离文件映射，早期错误的回溯仍持有映射。",
+      "mitigation": "灰度图层和分面共用有上限的读取函数，在返回或抛错时都释放映射引用。",
+      "invariant": "输入被拒后，保留该次异常仍可立即写回正确的数组并再次读取。",
+      "counterexample": "要求 3×4 单通道 uint8，却传入 3×4 的 uint16、3×4×3 或 2×4 的 uint8。保留异常，重写同一临时 NPY。",
+      "limit": "覆盖本程序正常创建映射后的校验路径。其他进程的独占写入、权限不足和设备故障另报。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_rejected_raster_does_not_lock_a_corrected_input"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_mapped_storage_at_every_header_exit",
+          "scope": "遍历两种预期类型、三种输入类型、两种存储顺序和四种形状。图层按 uint8 校验。保留异常后仍能重写，伪装为 NPY 的归档也会被拒绝。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "manifest-link-preflight",
+      "title": "安装遗漏文档引用或清单重复时仍报告成功",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "说明文档有本地链接，目标位于源码内却不在清单中，或清单重复登记同一路径。",
+      "impact": "安装后使用说明、图标或复核台账不可用，多次复制同一路径还可能掩盖覆盖。",
+      "cause": "只确认清单中的文件存在，未检查安装后的相对链接和路径唯一性。",
+      "mitigation": "在写入任一安装目录前检查文档内联链接及大小写折叠后的清单唯一性。",
+      "invariant": "任一受支持的链接缺少目标或有重复路径时拒绝整次安装，两处安装目录均保持原样。",
+      "counterexample": "主说明链接子目录的向导，向导再用相对路径链接台账。只从清单移除台账文件，源码仍可浏览。",
+      "limit": "只覆盖本项目使用的 Markdown 行内文件、图片链接和代码围栏。不爬取站外链接，不解析动态页面和所有 Markdown 方言。",
+      "properties": [
+        "test_historical_properties.HistoricalInstallerProperties.test_local_document_links_never_depend_on_an_unlisted_source_file"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_skill_manifest_contains_the_transitive_local_targets",
+          "scope": "安装前应拒绝有断链的清单，不应仅凭源码目录中能打开就通过。在两级文档和台账的合成包中，枚举两个链接目标的四种清单状态，只有目标都列入时能安装。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "unicode-console-scripts",
+      "title": "中文脚本被按旧编码打开",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "文件名或目录含中文，宿主按本地代码页读取无标记的 UTF-8。",
+      "impact": "检查、转换或打印找不到真实目录，路径甚至可能指向其他文件。",
+      "cause": "只指定了写入端字符集，未给读取端编码信息。",
+      "mitigation": "检查、打印和 DXF 导出统一写 UTF-8 BOM。",
+      "invariant": "三条入口的脚本带有明确编码标志，解码后仍能读出原目录。",
+      "counterexample": "把含中文的 UTF-8 路径交给 CP936 解码。",
+      "limit": "覆盖支持 BOM 的控制台。其他平台或旧版语言环境须在宿主验证。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_unicode_scripts_carry_an_unambiguous_header"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_unmarked_utf8_gives_a_different_directory_on_a_legacy_decoder",
+          "scope": "反例比较固定中文路径在旧解码器和带标记的 UTF-8 解码器下的差异。",
+          "kind": "counterexample"
+        }
+      ]
+    },
+    {
+      "id": "desktop-profile-contamination",
+      "title": "控制台沿用桌面设置并写回信任路径",
+      "status": "mitigated",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "与当前 AutoCAD 用户共用配置时中断加载。",
+      "impact": "后续桌面任务继承本次路径或交互偏好。",
+      "cause": "把控制台进程边界误当作用户配置边界。",
+      "mitigation": "每次转换和检查都请求单独的临时配置，成功加载后立即还原信任路径。",
+      "invariant": "成功、错误和超时轨迹均使用互异的隔离配置，正常加载须成对保存及还原信任串。",
+      "counterexample": "同一用户连续两次处理临时技能目录，第一次在加载期间终止。",
+      "limit": "模拟检查命令和目录生命周期，真实宿主验证为指定版本的正常返回。无法证明厂商自定义配置从不写回。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_each_console_session_has_a_separate_profile"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_helper_loads_are_bracketed_by_setting_save_and_restore",
+          "scope": "遍历检查、主图和分图三种加载序列，核对先保存再加载并还原，禁止修改 SECURELOAD。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "saved-view-frame-count",
+      "title": "保存视口导致框内对象被判为空",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "DWG 保存时放大其他位置，或含极远的框外对象。",
+      "impact": "图层筛选错误省略真实植物或道路。",
+      "cause": "图形窗口选择受视口影响，且关闭和冻结的图层可能不可选。",
+      "mitigation": "保留原图层标志，只在副本启用模型空间和世界俯视，解冻并缩放至图框后重新选择。",
+      "invariant": "计数以当前登记的图框为准。图层不能可靠计数时不得把未知当作零。",
+      "counterexample": "同一张多庭院图保存于局部视口，旧检查只选到图框。",
+      "limit": "交叉选择受 CAD 显示精度影响，标量模型不能证明隐蔽块、代理对象或曲线的包络。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_model_view_is_prepared_before_counting_registered_objects"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_saved_view_can_hide_every_interior_entity",
+          "scope": "枚举三种框起点、六种宽度、十五个旧视口位置与十八个候选中心。检查缩放后的中心可见性，并给出旧视口漏选见证。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "hatch-isolation-receipts",
+      "title": "分层未执行却交付整张主图",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "控制台未提供桌面 COM 对象，准备函数未运行完成但打印命令仍继续。",
+      "impact": "无关几何进入三档铺装，或关闭的灌木、冻结草坪未能恢复。",
+      "cause": "宿主成功返回和 PDF 存在无法说明哪些图层被选中。",
+      "mitigation": "在副本上用原生命令恢复图层，以图层表和实体可见性隔离铺装。主图和分图分别核验专用回执。",
+      "invariant": "所有打印需要就绪标记，分档还需要隔离标记。日志中的半句提示不能替代标记。",
+      "counterexample": "将上一次主图放在输出位置，仅在模拟日志中写准备提示，没有隔离回执。",
+      "limit": "回执只记录操作是否完成。图元实际输出通过合成主图、分图和单元格逐像素复验。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_isolation_receipts_must_be_complete_for_the_requested_plot"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_a_nonempty_file_is_not_a_layer_isolation_receipt",
+          "scope": "遍历是否分档、是否就绪、是否完成隔离的八个组合，检查允许替换和保留原稿的真实路径。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "partial-native-replacement",
+      "title": "打印途中失败损坏既有 PDF",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "打印写了一部分内容，随后超时、报错或没有生成完整文件。",
+      "impact": "用户丢失可用旧版，下一道筛层时才发现损坏。",
+      "cause": "CAD 在旧目标上直接写入，事后检查来不及保护旧稿。",
+      "mitigation": "使用独立空目录接收，检查完成后同盘替换。",
+      "invariant": "宿主失败或没有产物时不替换旧版。",
+      "counterexample": "让宿主写一半就抛错，检查上次有效内容仍在。",
+      "limit": "覆盖普通进程失败，无跨多个文件的一致性承诺，也不保证断电后的持久性。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_native_plot_has_an_isolated_output_and_preserves_prior_revision"
+      ],
+      "proofs": [
+        {
+          "test": "test_a1_host_proofs.CadHostProofs.test_pdf_must_be_produced_in_this_invocation",
+          "scope": "十条新旧文件轨迹包含静默失败、删除、空文件、同内容、同时间及只修改旧时间。部分写入后抛错另由属性方法注入。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "spaces-in-cad-file-prompts",
+      "title": "目录中的空格截断文件名",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "输出、临时目录或文件名带空格。",
+      "impact": "脚本仅把空格前的路径交给 CAD，其余部分被当作后续指令。",
+      "cause": "将文件名直接拼接进逐项输入的控制台脚本。",
+      "mitigation": "文件提示符统一对含空白的路径加引号，拒绝内嵌双引号及控制字符。",
+      "invariant": "保存、转换和打印时文件名占一个完整应答。",
+      "counterexample": "将 D 盘含两个空格的路径直接送给按空格分词的读取器。",
+      "limit": "模拟只处理文件名语法。控制台实际落盘还依赖目录权限和支持的路径长度。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_path_with_spaces_is_a_single_file_answer"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_path_lexing_counterexample",
+          "scope": "旧写法产生三个词，加引号后只产生一个，并校验五个不允许的分隔符。",
+          "kind": "counterexample"
+        }
+      ]
+    },
+    {
+      "id": "inspection-output-alias",
+      "title": "检查清单可能覆盖输入图纸",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "调用独立检查入口时输出指回源文件或另一个硬链接。",
+      "impact": "原始 DWG 被 JSON 内容覆盖。",
+      "cause": "仅比较读取前后摘要，输出路径与输入没有分离。",
+      "mitigation": "检查路径解析结果与现存文件身份，发现同源便在启动宿主前拒绝。清单先写临时文件再替换。",
+      "invariant": "目标解析到输入图纸时不得写入或启动控制台。",
+      "counterexample": "在同一临时目录给源图另建一个 JSON 后缀的硬链接。",
+      "limit": "文件系统必须提供文件身份。未模拟其他进程在检查后重新绑定路径。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_inspection_output_cannot_alias_the_drawing"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_different_names_can_refer_to_the_same_file",
+          "scope": "在真实临时目录构造两个不同绝对路径指向同一文件的反例。",
+          "kind": "counterexample"
+        }
+      ]
+    },
+    {
+      "id": "truncated-inspection",
+      "title": "只写出图框的检查清单被接受",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "CAD 枚举图层和填充时中途报错，但已经写出 FRAME，进程仍成功返回。",
+      "impact": "缺失的图层或样式被误判为图中不存在。",
+      "cause": "只校验图框，没有核对枚举结束及行数。",
+      "mitigation": "完整枚举后写入图层和填充条数，读取时核对记录格式、唯一图层、结束行及实收数量。大选择集以实数索引取实体。",
+      "invariant": "输出缺尾、重复尾行或计数不相等均须保留旧版。",
+      "counterexample": "在写入第一条图层记录后截断 TSV。",
+      "limit": "校验遗漏与截断。同步篡改记录和尾部统计超出此检查能力。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_only_complete_inspections_replace_the_previous_manifest"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_inspection_trailer_excludes_strict_prefixes",
+          "scope": "整数模型中完整保留首尾记录和原计数，只要少收至少一个图层或填充，总记录数必不相等。",
+          "kind": "symbolic"
+        }
+      ]
+    },
+    {
+      "id": "geometry-commit-order",
+      "title": "源图变化后才报错，错误几何已替换旧版",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "提取 DWG、配套 DXF 或直读 DXF 期间有人保存源文件。",
+      "impact": "沿用不匹配的几何分区，旧版正确 JSON 丢失。",
+      "cause": "在替换输出后才检查 DWG，配套 DXF 的摘要也取在解析之后。",
+      "mitigation": "读取前取得两份摘要，写完临时文件后逐一复核，再发布目标。",
+      "invariant": "任何一个输入在最终检查时仍与读取前不同，都不能替换旧几何。",
+      "counterexample": "在 DXF 已被解析、实体仍在写入时保存新的源图。",
+      "limit": "终点比较看不到期间改变又复原的操作，也不能阻止不合作的外部程序在最后检查之后写入。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_geometry_checks_both_inputs_before_replacing_prior_output"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_final_revision_check_is_before_geometry_commit",
+          "scope": "两个输入各有保持或改变两种状态，在生成器结束时注入变化，逐一检查四个组合的正式产物。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "unlayered-native-output",
+      "title": "新生成的 PDF 无法用于分层筛选",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "用户选择了关闭图层信息的打印预设，或设备返回不可读内容。",
+      "impact": "有效底稿被一个不含分层信息的文件替代。",
+      "cause": "回执只检查打印前图层状态和文件大小。",
+      "mitigation": "替换前读回单页、纸张物理尺寸、内容流、可选内容组、登记图框及分图图层集合。",
+      "invariant": "缺少图框、无图层、错误纸型或分图含其他图层时不发布。",
+      "counterexample": "让宿主输出可读的平面 PDF 和完整的打印准备标记。",
+      "limit": "此处验证声明的分层结构。图层中的实际位置和材质还需要空间检查。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_malformed_or_unlayered_pdf_never_replaces_native_layers"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_layer_set_and_page_size_must_both_match_the_plot",
+          "scope": "在真实 PDF 上遍历图框、地材、无关图层、分图模式和纸张尺寸五个开关的 32 种组合。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "concurrent-native-destination",
+      "title": "两个打印同时通过目标检查",
+      "status": "mitigated",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "两个任务都在同一目标上完成打印，重叠进行版本检查和最终替换。",
+      "impact": "后一个作业静默覆盖先完成的版本。",
+      "cause": "仅对比元数据，检查与替换之间没有互斥。",
+      "mitigation": "只在检查和替换时取得互斥文件，确认版本与任务开始时一致，正常返回和异常均释放。",
+      "invariant": "使用同一目标路径并遵守协议的两个作业不能同时进入最终提交区。",
+      "counterexample": "在第一项获得提交权时嵌套第二次提交，释放后再用过期版本请求。",
+      "limit": "不约束绕过锁的进程和文件系统别名。强制杀进程可能留下锁，此时保守拒绝，须先核实作业已退出。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_two_native_publishers_cannot_pass_the_check_together"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_exception_does_not_abandon_the_publication_slot",
+          "scope": "交叉枚举有无旧文件和正常返回或抛错四种情形。第二次可正常取得并释放提交权。",
+          "kind": "exhaustive"
+        }
+      ]
+    },
+    {
+      "id": "layout-pollutes-paving",
+      "title": "图纸空间图例和框外样块混入模型统计",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:d90f1ca",
+        "worktree"
+      ],
+      "trigger": "布局、远处样块与场地共用图框层或同一铺装图层。",
+      "impact": "打印窗口错误，三档材料被多余的样式干扰。",
+      "cause": "图框和填充的全图筛选与实际模型窗口不一致。",
+      "mitigation": "图框只查模型空间，填充统计和隔离共用同一个世界坐标窗口，图层查询按字面匹配。",
+      "invariant": "布局、与打印范围完全分离的样块不得提供框内材质证据。",
+      "counterexample": "模型有三种铺装，布局和框外各添一种，同时增加同层布局大图框。旧统计得到五种。",
+      "limit": "交叉窗口会保留与边界相交的实体。二维曲线、外部参照和块内对象仍依赖宿主可见性。",
+      "properties": [
+        "test_console_proofs.ConsoleProofs.test_scope_for_hatch_evidence_uses_the_same_model_window"
+      ],
+      "proofs": [
+        {
+          "test": "test_console_proofs.ConsoleProofs.test_layout_or_off_frame_style_is_not_site_evidence",
+          "scope": "证明在模型空间的区间相交条件下，图纸空间或沿任一轴完全分离的实体均不满足选择条件。实际原生图另做正负对照。",
+          "kind": "symbolic"
+        }
+      ]
+    }
+  ],
+  "supporting_models": [
+    {
+      "test": "test_boundary_proofs.BoundaryProofs.test_independent_receipts_require_a_shared_revision_to_compose",
+      "scope": "两份有效回执只有绑定同一修订时才能合并为该修订的证据。",
+      "kind": "symbolic"
+    },
+    {
+      "test": "test_boundary_proofs.WorkflowWitnesses.test_display_extensions_and_prediction_on_unknown_have_separate_totals",
+      "scope": "合成图中只改变计分范围就可改变多填量，未知处填色另计。",
+      "kind": "counterexample"
+    },
+    {
+      "test": "test_boundary_proofs.WorkflowWitnesses.test_enclosed_voids_respect_per_component_cap_and_explicit_domain",
+      "scope": "两个单像素孔的总面积可超过单孔上限，显式范围能阻止越界补孔。",
+      "kind": "counterexample"
+    },
+    {
+      "test": "test_boundary_proofs.WorkflowWitnesses.test_layout_rejects_return_to_closed_group_before_artwork_creation",
+      "scope": "版式回到已关闭的组时，生产校验先于创建图层拒绝请求。",
+      "kind": "counterexample"
+    },
+    {
+      "test": "test_boundary_proofs.WorkflowWitnesses.test_same_reviewed_sample_has_two_possible_interior_truths",
+      "scope": "同一点样本可以对应一个纯色面或一个混合面，两者需要不同的判断。",
+      "kind": "counterexample"
+    },
+    {
+      "test": "test_boundary_proofs.WorkflowWitnesses.test_signed_route_does_not_measure_an_undeclared_material_patch",
+      "scope": "一条指定通路通过，未声明的局部仍可能错填四个像素。",
+      "kind": "counterexample"
+    },
+    {
+      "test": "test_boundary_proofs.WorkflowWitnesses.test_successful_readback_does_not_change_audit_status",
+      "scope": "模拟宿主成功读回后继续保留原有待审状态。",
+      "kind": "counterexample"
+    },
+    {
+      "test": "test_proofs.Proofs.test_edge_keys_are_injective_for_uint16",
+      "scope": "正向排序的 uint16 邻面号对按 65536 进制打包不混淆。",
+      "kind": "symbolic"
+    },
+    {
+      "test": "test_proofs.Proofs.test_shadow_shift_union_induction",
+      "scope": "新增阴影平移量在已有连续长度内时，并集仍是连续区间。",
+      "kind": "symbolic"
+    },
+    {
+      "test": "test_proofs.Proofs.test_seed_round_trip_with_two_decimal_quantization",
+      "scope": "像素宽度大于 0.01，中心点误差不超过 0.005 的实数模型中，仍回到同一格。",
+      "kind": "symbolic"
+    },
+    {
+      "test": "test_proofs.Proofs.test_paving_aggregation_additivity",
+      "scope": "两片铺装统计亮度和低灰计数与先合并再统计等价。",
+      "kind": "symbolic"
+    },
+    {
+      "test": "test_proofs.Proofs.test_two_shades_cannot_alternate_on_triangle",
+      "scope": "三块两两相邻的区域只用两色，至少一条共边不能异色。",
+      "kind": "symbolic"
+    },
+    {
+      "test": "test_surface_proofs.Proofs.test_single_owner_loss_and_split_lower_bound",
+      "scope": "三个类别、像素不变，分面细化后各面单色最小损失之和不增。",
+      "kind": "symbolic"
+    },
+    {
+      "test": "test_surface_proofs.Proofs.test_halo_radius_is_sufficient",
+      "scope": "四邻每步纵向位移至多一格，半径等于步数的重叠带包含所有依赖行。",
+      "kind": "symbolic"
     }
   ]
 }

@@ -24,6 +24,7 @@ import run_photoshop_pipeline as ps
 import inspect_dwg
 import plot_master_pdf as plot
 import plot_hard_material_pdfs as hard_plot
+from cad_fixture import native_pdf
 
 
 class Cad(unittest.TestCase):
@@ -168,9 +169,10 @@ class Cad(unittest.TestCase):
             hatch=master[:3]+['--output-dir',str(d),'--hard-material-manifest',str(d/'hard.json')]
             jobs=[]
             def fake(source,script,*args):
+                script.with_suffix('.console.log').write_text('CADPS_PREPARED\nCADPS_HATCH_ISOLATED\n')
                 lines=script.read_text('utf8').splitlines()
                 jobs.append(lines[lines.index('_.-PLOT'):lines.index('_.-PLOT')+17])
-                script.with_suffix('').with_suffix('.pdf').write_bytes(b'pdf')
+                script.with_suffix('').with_suffix('.pdf').write_bytes(native_pdf())
             with patch.object(plot,'run_accoreconsole',fake),patch.object(sys,'argv',master):
                 plot.main()
             with patch.object(plot,'run_accoreconsole',fake),patch.object(sys,'argv',hatch):

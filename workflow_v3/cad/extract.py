@@ -15,30 +15,7 @@ from ezdxf.enums import InsertUnits
 from ezdxf.lldxf.const import DXF2000
 
 from .geometry import export_entities, find_frame, layer_state
-
-
-def locate_core_console(explicit):
-    if explicit:
-        return explicit.resolve(strict=True)
-    on_path = shutil.which("accoreconsole.exe")
-    if on_path:
-        return Path(on_path)
-    try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Autodesk\AutoCAD\R24.3") as root:
-            for index in range(winreg.QueryInfoKey(root)[0]):
-                subkey = winreg.EnumKey(root, index)
-                with winreg.OpenKey(root, subkey) as product:
-                    try:
-                        path = Path(winreg.QueryValueEx(product, "AcadLocation")[0]) / "accoreconsole.exe"
-                    except FileNotFoundError:
-                        continue
-                    if path.is_file():
-                        return path
-    except (ImportError, FileNotFoundError):
-        pass
-    raise FileNotFoundError("AutoCAD 2024 Core Console was unavailable. Use --accoreconsole or pass a DXF.")
+from .console_session import file_prompt, isolated_args, locate_core_console
 
 
 def complete_dxf(path):
@@ -53,13 +30,13 @@ def run_dxfout(executable, work, timeout, audit=False):
     output = work / ("audited.dxf" if audit else "converted.dxf")
     prefix = "_.AUDIT\n_Yes\n" if audit else ""
     script = work / "export.scr"
-    script.write_text(f"{prefix}_.DXFOUT\n{output.as_posix()}\n16\n_.QUIT\n_No\n", encoding="utf-8")
-    result = subprocess.run(
-        [str(executable), "/i", str(work / "source.dwg"), "/s", str(script), "/l", "en-US"],
-        cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, timeout=timeout, check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    script.write_text(f"{prefix}_.DXFOUT\n{file_prompt(output.as_posix())}\n16\n_.QUIT\n_No\n", encoding="utf-8-sig")
+    with isolated_args(executable, work / "source.dwg", script) as command:
+        result = subprocess.run(
+            [*command, "/l", "en-US"], cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=timeout, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     return output, result.returncode
 
 
@@ -80,11 +57,11 @@ def source_dxf(source, console=None, prepared=None, timeout=240):
             raise ValueError("The source drawing changed during the copy")
         dxf_file, first_return_code = run_dxfout(executable, work, timeout)
         if complete_dxf(dxf_file):
-            yield dxf_file, "autocad_2024_dxfout"
+            yield dxf_file, "autocad_dxfout"
             return
         recovered, audit_return_code = run_dxfout(executable, work, timeout, audit=True)
         if complete_dxf(recovered):
-            yield recovered, "autocad_2024_audit_copy_dxfout"
+            yield recovered, "autocad_audit_copy_dxfout"
             return
         raise ValueError("Core Console did not produce a complete DXF after conversion and auditing the copy "
                          f"(exit codes {first_return_code}, {audit_return_code})")
@@ -119,7 +96,7 @@ def model_units(doc, pixels_per_wcs_unit):
     }
 
 
-def write_json(destination, header, entities, layer_rows, omitted):
+def write_json(destination, header, entities, layer_rows, omitted, sources=()):
     count = 0
     temporary = None
     options = {"ensure_ascii": False, "separators": (",", ":"), "allow_nan": False}
@@ -140,6 +117,9 @@ def write_json(destination, header, entities, layer_rows, omitted):
             stream.write("\n],\n")
             stream.write(json.dumps(footer, **options)[1:])
             stream.write("\n")
+        for path, digest in sources:
+            if sha256(path) != digest:
+                raise ValueError("Source changed during extraction. Retry from the current drawing.")
         temporary.replace(destination)
     finally:
         if temporary is not None:
@@ -152,7 +132,8 @@ def extract(source, destination, width=3600, frame_layer=None, console=None, pre
     destination = destination.resolve()
     if source.suffix.lower() not in {".dwg", ".dxf"}:
         raise ValueError("The input must be a DWG or DXF file")
-    if destination == source or destination.suffix.lower() != ".json":
+    if (destination == source or destination.suffix.lower() != ".json"
+            or (destination.exists() and destination.samefile(source))):
         raise ValueError("Set the output to a JSON file separate from the source drawing")
     if width <= 0:
         raise ValueError("Width must be positive")
@@ -163,6 +144,11 @@ def extract(source, destination, width=3600, frame_layer=None, console=None, pre
     destination.parent.mkdir(parents=True, exist_ok=True)
     source_hash = sha256(source)
     with source_dxf(source, console, prepared, timeout) as (dxf_file, method):
+        sources = {source: source_hash}
+        if dxf_file != source:
+            if destination.exists() and destination.samefile(dxf_file):
+                raise ValueError("Set the output to a JSON file separate from the converted drawing")
+            sources[dxf_file] = sha256(dxf_file)
         doc = ezdxf.readfile(dxf_file)
         layers = layer_state(doc)
         transform = find_frame(doc, layers, width, frame_layer)
@@ -173,15 +159,14 @@ def extract(source, destination, width=3600, frame_layer=None, console=None, pre
             "source": {
                 "name": source.name, "sha256": source_hash, "format": source.suffix.lower()[1:],
                 "conversion": method, "dxf_version": doc.dxfversion,
-                "dxf_sha256": source_hash if dxf_file == source else sha256(dxf_file),
+                "dxf_sha256": sources[dxf_file],
             },
             "transform": transform.metadata(),
             "modelUnits": model_units(doc, transform.scale),
         }
         omitted = Counter()
-        count = write_json(destination, header, export_entities(doc, layers, transform, omitted), layers, omitted)
-    if sha256(source)!=source_hash:
-        raise ValueError("Source changed during extraction. Discard the intermediate geometry and retry.")
+        count = write_json(destination, header, export_entities(doc, layers, transform, omitted),
+                           layers, omitted, sources.items())
     return header, count
 
 

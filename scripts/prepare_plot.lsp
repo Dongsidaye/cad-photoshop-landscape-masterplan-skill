@@ -5,15 +5,18 @@
 (defun GETPFX () "")
 (defun END () (princ))
 
-(defun cpv2-prepare-plot (/ doc layers layer layout)
-  (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))
-        layers (vla-get-Layers doc)
-        layout (vla-get-ActiveLayout doc))
-  (vl-catch-all-apply 'vla-put-PlotWithLineweights (list layout :vlax-false))
-  (vl-catch-all-apply 'vla-put-PlotWithPlotStyles (list layout :vlax-true))
-  (vl-catch-all-apply 'vla-put-ActiveLayer (list doc (vla-Item layers "0")))
-  (vlax-for layer layers
-    (vl-catch-all-apply 'vla-put-LayerOn (list layer :vlax-true))
-    (if (/= (strcase (vla-get-Name layer)) "0")
-      (vl-catch-all-apply 'vla-put-Freeze (list layer :vlax-false))))
+(defun cpv2-prepare-plot (/ row valid)
+  ;; Core Console need not expose a desktop COM document. The plot command
+  ;; supplies plot styles and lineweights. Only the DWG copy is modified.
+  (command "_.UCS" "_World")
+  (command "_.PLAN" "_World")
+  (command "_.-LAYER" "_Thaw" "*" "_On" "*" "_Unlock" "*" "")
+  (setvar "CLAYER" "0")
+  (setq row (tblnext "LAYER" T) valid T)
+  (while row
+    (if (or (< (cdr (assoc 62 row)) 0)
+            (/= (logand (cdr (assoc 70 row)) 1) 0))
+      (setq valid nil))
+    (setq row (tblnext "LAYER")))
+  (if valid (princ "\nCADPS_PREPARED\n"))
   (princ))

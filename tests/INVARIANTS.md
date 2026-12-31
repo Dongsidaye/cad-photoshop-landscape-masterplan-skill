@@ -7,6 +7,16 @@
 - 设计真值只来自确能分辨用途的资料和人工核查。围合、颜色差异、像素齐全、原生图层特效和同一文件的读回都能提供相应证据。单项通过的覆盖范围由它的输入和前提限定。
 - `test_proofs.py` 建立基础数学契约。`test_surface_proofs.py` 检查地表模型。`test_boundary_proofs.py` 进一步核对前提可满足，并运行反例、合成对象工坊版本和生成式补洞测试。形式证明以 `SAT` 确认前提可成立，再以 `UNSAT` 排除结论取反。可满足的反例保留具体数值，并用工作流入口验证能落地的场景。
 
+## 从一个缺陷查到证据
+
+在 [缺陷台账](regressions.json) 中查 `id`，例如 `layout-pollutes-paving`。先看 `trigger` 和 `counterexample`，再核对 `properties` 里的生成式测试，以及 `proofs` 中的方法、类型和范围。跨条目的命题在 `supporting_models`。运行 [双向登记校验](test_regression_ledger.py) 可以发现失效引用和遗漏的新方法。符号证明只覆盖所列数学模型，有限穷举只覆盖写明的取值范围，一个有效反例即可否定无条件断言。
+
+| 检查 | 入口 | 能看见的错误 |
+| --- | --- | --- |
+| 分面、筛选与渲染 | [几何](test_a1_geometry_proofs.py) · [宿主](test_a1_host_proofs.py) · [V3 成图](test_v3_render_proofs.py) | 同一闭合面混入多种用途、图层顺序变化、未取得回执的误放行 |
+| 逐面改判与再计算 | [复算](test_replay_proofs.py) · [决策](test_decision_proofs.py) | 改动未选面、冲突传播不完整、刷新清单后沿用旧结论 |
+| CAD 实际输出 | [控制台性质](test_console_proofs.py) · [两张合成图](native_console.py) | 旧视口漏选、布局图例误入统计、跨版覆盖、平面 PDF 冒充分层结果 |
+
 ## 已证明的命题与对应入口
 
 | 命题 | 成立条件与结论 | 对应入口及证据边界 |

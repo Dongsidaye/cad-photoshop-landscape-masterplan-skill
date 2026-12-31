@@ -79,7 +79,9 @@ class LispIntegrity(unittest.TestCase):
             with patch.object(_common, "LISP_DIRECTORY", bundle):
                 commands = _common.bundled_lisp_commands(*order)
             trusted = f'(setvar "TRUSTEDPATHS" (strcat (getvar "TRUSTEDPATHS") ";{bundle.as_posix()}"))'
-            self.assertEqual(commands, (trusted, *(f'(load "{(bundle / name).as_posix()}")' for name in order)))
+            self.assertEqual(commands, ('(setq cpv2-prior-trust (getvar "TRUSTEDPATHS"))', trusted,
+                             *(f'(load "{(bundle / name).as_posix()}")' for name in order),
+                             '(setvar "TRUSTEDPATHS" cpv2-prior-trust)'))
             self.assertNotIn("SECURELOAD", "\n".join(commands))
 
     @settings(max_examples=12, deadline=None)

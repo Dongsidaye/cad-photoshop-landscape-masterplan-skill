@@ -53,6 +53,41 @@ def reseal(out):
 
 
 class RegisteredPipeline(TestCase):
+    @settings(max_examples=16,deadline=None)
+    @given(st.integers(2,17),st.integers(2,17),st.sampled_from(['rgb','bits','size','mask']))
+    @example(3,4,'bits')
+    @example(3,4,'rgb')
+    @example(3,4,'size')
+    def test_rejected_raster_does_not_lock_a_corrected_input(self,h,w,why):
+        import weakref
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            path=root/'sample.npy'
+            a=np.ones((h,w),np.uint8)
+            np.save(path,dict(rgb=np.dstack((a,a,a)),bits=a.astype(np.uint16),size=a[1:],mask=a)[why])
+            errors,views=[],[]
+            load_array=np.load
+            def trace(*args,**kwargs):
+                raw=load_array(*args,**kwargs)
+                if isinstance(raw,np.memmap):
+                    views.append(weakref.ref(raw))
+                return raw
+            try:
+                with mock.patch('registered.np.load',new=trace):
+                    try:
+                        raster(root,path.name,(h,w),binary=why=='mask')
+                    except ValueError as error:
+                        errors.append(error)
+                self.assertEqual(len(errors),1)
+                # unittest.assertRaises clears tracebacks. Keep this one alive so
+                # a lingering mapping is detected even on a non-Windows runner.
+                self.assertIsNotNone(errors[0].__traceback__)
+                self.assertFalse(any(ref() is not None for ref in views))
+                np.save(path,a*255)
+                self.assertTrue(raster(root,path.name,(h,w),binary=True).all())
+            finally:
+                errors.clear()
+
     @given(st.integers(4,10), st.sampled_from(['evidenceFaces','owners','unknownPixels']))
     @settings(max_examples=7,deadline=None)
     def test_failed_verification_releases_owner_storage_even_with_a_retained_error(self,width,field):

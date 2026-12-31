@@ -57,8 +57,10 @@ class HistoricalCadGaps(unittest.TestCase):
                 self.assertEqual(source, drawing.resolve())
                 commands = script.read_text(encoding="utf-8").splitlines()
                 bundled = Path(inspect_dwg.__file__).resolve().with_name("inspect_dwg.lsp")
-                self.assertEqual([line for line in commands if "TRUSTEDPATHS" in line],
-                                 [f'(setvar "TRUSTEDPATHS" (strcat (getvar "TRUSTEDPATHS") ";{bundled.parent.as_posix()}"))'])
+                self.assertEqual([line for line in commands if "TRUSTEDPATHS" in line], [
+                    '(setq cpv2-prior-trust (getvar "TRUSTEDPATHS"))',
+                    f'(setvar "TRUSTEDPATHS" (strcat (getvar "TRUSTEDPATHS") ";{bundled.parent.as_posix()}"))',
+                    '(setvar "TRUSTEDPATHS" cpv2-prior-trust)'])
                 self.assertEqual([line for line in commands if line.startswith("(load ")],
                                  [f'(load "{bundled.as_posix()}")'])
                 self.assertFalse(any("SECURELOAD" in line for line in commands))
@@ -67,7 +69,7 @@ class HistoricalCadGaps(unittest.TestCase):
                 ).split('"')
                 self.assertEqual(frame, selected_frame)
                 if produces_tsv:
-                    Path(path).write_text("FRAME\t1\t2\t40\t60\nLAYER\tX\n", encoding="utf-8")
+                    Path(path).write_text("FRAME\t1\t2\t40\t60\nLAYER\tX\t0\t1\t1\t1\nEND\t1\t0\n", encoding="utf-8")
 
             with patch.object(inspect_dwg, "run_accoreconsole", side_effect=console):
                 if produces_tsv:

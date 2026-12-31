@@ -33,6 +33,7 @@ class RegressionLedger(unittest.TestCase):
         if ledger["schema_version"] != 1:
             raise ValueError("Unknown regression ledger schema")
         cls.entries = ledger["entries"]
+        cls.supporting = ledger["supporting_models"]
 
     def test_every_audit_heading_has_one_entry(self):
         headings = re.findall(r"^## (.+)$", (ROOT / REVIEW).read_text(encoding="utf-8"), re.M)
@@ -68,24 +69,44 @@ class RegressionLedger(unittest.TestCase):
                 for reference in entry["properties"]:
                     method = self.load_method(reference)
                     self.assertTrue(getattr(method, "is_hypothesis_test", False), reference)
-                for proof in entry.get("proofs", []):
-                    self.load_method(proof["test"])
-                    self.assertTrue(proof["scope"].strip())
+                self.assertIsInstance(entry["proofs"], list)
+                self.assertTrue(entry["proofs"])
+                self.assertEqual(len(entry["proofs"]), len({item["test"] for item in entry["proofs"]}))
+
+    def test_models_and_witnesses_are_typed_and_indexed_in_both_directions(self):
+        associated = [p for entry in self.entries for p in entry["proofs"]]
+        supplemental = {p["test"] for p in self.supporting}
+        self.assertEqual(len(supplemental),len(self.supporting))
+        self.assertTrue(supplemental.isdisjoint(p["test"] for p in associated))
+        kinds = {}
+        for proof in associated + self.supporting:
+            reference = proof["test"]
+            with self.subTest(reference=reference):
+                method = self.load_method(reference)
+                self.assertFalse(getattr(method, "is_hypothesis_test", False))
+                self.assertIn(proof["kind"], {"symbolic", "exhaustive", "counterexample"})
+                self.assertEqual(proof["kind"], kinds.setdefault(reference, proof["kind"]))
+                self.assertIsInstance(proof["scope"],str)
+                self.assertTrue(proof["scope"].strip())
+        actual = {method for method,generated in self.discovered("test_*proofs.py") if not generated}
+        self.assertEqual(set(kinds),actual)
 
     def test_every_generated_contract_is_indexed(self):
         """Prevent unregistered properties and stale references in either direction."""
         registered = {p for row in self.entries for p in row['properties']}
-        actual = set()
-        for path in TESTS.glob('test_*.py'):
+        actual = {method for method,generated in self.discovered("test_*.py") if generated}
+        self.assertEqual(actual, registered)
+
+    @staticmethod
+    def discovered(pattern):
+        for path in TESTS.glob(pattern):
             module = importlib.import_module(path.stem)
             for name, cls in vars(module).items():
                 if (not isinstance(cls, type) or not issubclass(cls, unittest.TestCase)
                         or cls.__module__ != module.__name__):
                     continue
                 for method in unittest.defaultTestLoader.getTestCaseNames(cls):
-                    if getattr(getattr(cls, method), 'is_hypothesis_test', False):
-                        actual.add(f'{path.stem}.{name}.{method}')
-        self.assertEqual(actual, registered)
+                    yield f'{path.stem}.{name}.{method}', getattr(getattr(cls,method),'is_hypothesis_test',False)
 
     def load_method(self, reference):
         match = TEST_REFERENCE.fullmatch(reference)

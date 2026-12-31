@@ -48,6 +48,33 @@ FILLS = {
 
 
 class HistoricalInstallerProperties(unittest.TestCase):
+    @settings(max_examples=12, deadline=None)
+    @given(st.sampled_from(('review', '样本 2', 'café', 'x+y')), st.booleans(), st.booleans())
+    @example('样本 2', False, False)
+    def test_local_document_links_never_depend_on_an_unlisted_source_file(self, name, listed, duplicate):
+        from urllib.parse import quote
+        with TemporaryDirectory() as directory:
+            package, workspace, manifest = self.fixture(Path(directory))
+            asset = package / (name + '.png')
+            asset.write_bytes(b'sample')
+            guide = package / 'agents/guide.md'
+            guide.write_text(f'![sample](../{quote(asset.name)}?v=2#img)\n[remote](https://example.org/a)\n'
+                             '[section](#head)\n~~~text\n[demo](future.md)\n~~~\n',encoding='utf8')
+            with manifest.open('a',encoding='utf8') as file:
+                file.write('agents/guide.md\n'*(1+duplicate))
+                if listed:
+                    file.write(asset.name+'\n')
+            with patch.object(installer,'ROOT',package), patch('builtins.print'):
+                if listed and not duplicate:
+                    installer.install(workspace,'all')
+                    for location in set(installer.TARGETS.values()):
+                        self.assertEqual((workspace/location/installer.NAME/asset.name).read_bytes(),b'sample')
+                else:
+                    with self.assertRaises(ValueError):
+                        installer.install(workspace,'all')
+                    self.assertFalse(list(workspace.iterdir()))
+            self.assertEqual(asset.read_bytes(),b'sample')
+
     def fixture(self, root: Path) -> tuple[Path, Path, Path]:
         package = root / "package"
         workspace = root / "workspace"
@@ -129,7 +156,7 @@ def inspection_tsv(script: Path) -> Path:
 
 
 def write_cad_result(tsv: Path, layer: str, extent: int) -> None:
-    tsv.write_text(f"FRAME\t0\t0\t{extent}\t{extent + 1}\nLAYER\t{layer}\t0\t1\t4\t4\n", encoding="utf-8-sig")
+    tsv.write_text(f"FRAME\t0\t0\t{extent}\t{extent + 1}\nLAYER\t{layer}\t0\t1\t4\t4\nEND\t1\t0\n", encoding="utf-8-sig")
 
 
 def inspect(source: Path, output: Path) -> None:

@@ -58,14 +58,27 @@ def grid(shape):
     return shape
 
 
+def detached_grid(path, dtype, shape=None):
+    """Validate the mapped header before copying, even for inputs that will be rejected."""
+    mapped = np.load(path, mmap_mode='r', allow_pickle=False)
+    try:
+        if not isinstance(mapped, np.ndarray):
+            mapped.close()
+            raise ValueError('仅允许单个 NPY 数组')
+        grid(mapped.shape)
+        require(mapped.dtype == dtype and (shape is None or mapped.shape == shape),
+                '分面类型无效' if dtype == np.int32 else '图层尺寸或位深不符')
+        return np.array(mapped, copy=True, order='C')
+    finally:
+        # A retained traceback must not keep a file-backed view alive on Windows.
+        del mapped
+
+
 def raster(root, name, shape=None, *, binary=False):
     path = local(root, name)
     before = hash_file(path)
     if path.suffix.lower() == '.npy':
-        a = np.load(path, mmap_mode='r', allow_pickle=False)
-        if not isinstance(a,np.ndarray):
-            a.close()
-            raise ValueError('仅允许单个 NPY 数组')
+        a = detached_grid(path, np.uint8, shape)
     else:
         require(path.suffix.lower() == '.png', '图层需为灰度 PNG 或 NPY')
         # Read IHDR before allocating an image or inflating a compressed stream.
@@ -77,12 +90,7 @@ def raster(root, name, shape=None, *, binary=False):
         require(shape is None or shape == dims, '像素尺寸不同，禁止静默缩放')
         from studio.common import load
         a = load(path)
-    grid(a.shape)
-    require(a.dtype == np.uint8 and (shape is None or a.shape == shape), '图层尺寸或位深不符')
-    # A read-only memory map is still backed by a mutable file. Detach before
-    # hashing the revision or passing any role to a second processing stage.
-    if isinstance(a,np.memmap):
-        a=np.array(a,copy=True,order='C')
+        require(a.dtype == np.uint8 and a.shape == dims, '图层尺寸或位深不符')
     require(hash_file(path)==before,'载入期间图层发生变化')
     if binary:
         require(all(not ((r!=0)&(r!=255)).any() for r in np.array_split(a, max(1,len(a)//256))),
@@ -746,18 +754,8 @@ def verify_revision(folder, *, snapshot=None):
             and type(audit['renderingVerified']) is bool,'材质建议或验收状态无效')
     legend={int(k):v for k,v in audit['settings']['legend'].items()}
     require(0 in legend and all(0<=k<ground.PENDING for k in legend),'材质图例无效')
-    # Check shape and storage type before allocating a detached snapshot.
-    # A traceback holding the mapped array would lock a rejected file on Windows.
-    mapped=np.load(root/'owners.npy',mmap_mode='r',allow_pickle=False)
-    try:
-        if not isinstance(mapped,np.ndarray):
-            mapped.close()
-            raise ValueError('分面编号需要单个 NPY 数组')
-        shape=grid(mapped.shape)
-        require(mapped.dtype==np.int32,'分面类型无效')
-        owners=np.array(mapped,copy=True,order='C')
-    finally:
-        del mapped
+    owners=detached_grid(root/'owners.npy',np.int32)
+    shape=owners.shape
     require(fingerprint(owners)==audit['owners'],'分面与记录不一致')
     samples=load_json(root/'observations.json')
     n=audit['interiorFaces']+1

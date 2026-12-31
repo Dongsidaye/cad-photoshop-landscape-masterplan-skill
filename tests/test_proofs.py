@@ -6,7 +6,9 @@ import z3 as z
 class Proofs(unittest.TestCase):
     def prove(self, assumptions, claim):
         s = z.Solver()
-        s.add(*assumptions, z.Not(claim))
+        s.add(*assumptions)
+        self.assertEqual(s.check(), z.sat, s.sexpr())
+        s.add(z.Not(claim))
         self.assertEqual(s.check(), z.unsat, s.sexpr())
 
     def test_strict_majority_is_unique(self):

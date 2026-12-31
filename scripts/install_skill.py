@@ -1,9 +1,12 @@
 """Deploy this skill to a project without copying local CAD files or exports."""
 from argparse import ArgumentParser
 from pathlib import Path, PurePosixPath
+import posixpath
+import re
 import shutil
 import stat
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "cad-landscape-color-plan"
@@ -32,6 +35,32 @@ def plain_path(base, relative, *, directory=False):
     return path
 
 
+def check_references(files):
+    """Resolve this skill's inline Markdown links against the installed tree."""
+    included = {path.as_posix() for path in files}
+    if len({name.casefold() for name in included}) != len(files):
+        raise ValueError("Repeated package path")
+    for doc in files:
+        if doc.suffix.lower() != ".md":
+            continue
+        fence = None
+        for line in (ROOT / doc).read_text(encoding="utf-8-sig").splitlines():
+            marker = re.match(r"^ {0,3}(\x60{3,}|~{3,})", line)
+            if marker and not fence:
+                fence = marker[1]
+            elif fence:
+                if marker and marker[1].startswith(fence) and not line[marker.end():].strip():
+                    fence = None
+            else:
+                for raw in re.findall(r"\]\(([^)\n]+)\)", line):
+                    url = urlsplit(raw.strip().strip("<>"))
+                    if url.scheme or url.netloc or not url.path:
+                        continue
+                    target = posixpath.normpath(posixpath.join(doc.parent.as_posix(), unquote(url.path)))
+                    if target not in included:
+                        raise ValueError(f"Missing package link in {doc}: {raw}")
+
+
 def payload():
     manifest = Path("agents/skill-files.txt")
     lines = plain_path(ROOT, manifest).read_text(encoding="utf-8").splitlines()
@@ -46,6 +75,7 @@ def payload():
         files.append(path)
     if not {"SKILL.md", "agents/openai.yaml", manifest.as_posix()}.issubset(lines):
         raise ValueError("Incomplete skill manifest")
+    check_references(files)
     return files
 
 

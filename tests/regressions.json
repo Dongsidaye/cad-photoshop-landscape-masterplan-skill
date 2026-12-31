@@ -3532,6 +3532,39 @@
           "kind": "symbolic"
         }
       ]
+    },
+    {
+      "id": "silent-review-cue",
+      "title": "提示层已登记，复核页却没有任何提示",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:0c3e732",
+        "worktree"
+      ],
+      "trigger": "提示全空、只含画布边缘、全部在保护区外，或正好与切分线重合。",
+      "impact": "设计师以为水景、运动标线或首层已参与排查，实际没有显示任何可选面。盲目膨胀又会误指另一侧。",
+      "cause": "只统计非零面号上的命中，把所有无面号情况合并，再从复核页过滤掉。",
+      "mitigation": "分开统计总墨迹、范围内和面内像素，给出四种状态。对有墨迹但未指向面的提示，提供可定位的原始像素并停用改色，直到重新选面。",
+      "invariant": "零面号提示不得替任何一侧投票或改变材料。空、范围外、仅分界和有面命中四种状态互斥且完备。",
+      "counterexample": "让运动提示叠在两个面之间的单像素路缘，再把另一层只画在范围外。旧版二者均被忽略。",
+      "limit": "有代表面也不能证明图层的用途正确。范围内无面号可能是切分线、未形成面或其他空隙，仍须回看原图。",
+      "properties": [
+        "test_registered.RegisteredPipeline.test_missing_cues_report_where_ink_went_without_claiming_a_neighbor",
+        "test_registered.RegisteredPipeline.test_cue_on_cut_is_reported_even_when_every_pixel_lacks_a_face"
+      ],
+      "proofs": [
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_cue_ink_has_one_placement_and_a_witness_when_unassigned",
+          "scope": "用三个非负整数分别表示面内、范围内无面号和范围外的像素数。四种结果逐一可达，取反求解证明恰有一种成立，且非空未命中时总有原始位置可定位。",
+          "kind": "symbolic"
+        },
+        {
+          "test": "test_replay_proofs.ReplayProofs.test_no_face_cue_anchor_survives_tile_seams_and_a_protected_gap",
+          "scope": "跨两个 384 行分块边界，包含范围外、内孔和可见位置。穷举七个点的 128 种子集，定位在可用墨迹的中位位置，队列不变。",
+          "kind": "exhaustive"
+        }
+      ]
     }
   ],
   "supporting_models": [

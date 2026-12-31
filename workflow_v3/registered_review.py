@@ -114,7 +114,7 @@ def write_review(dest,line,owners,values,material,legend,xy,stats,queue,observat
               source=audit['source'],owners=audit['owners'],size=list(owners.shape[::-1]),
               conflicts=audit.get('conflictFaces',[]),mixed=audit.get('splitCandidates',[]),
               original=points,untrained=audit['missingCodes'],blocked=audit['missingRequired'],checks=audit['checks'],
-              cues=[dict(face=r['face'],name=r['name']) for r in audit['reviewCues'] if r['face']],
+              cues=audit['reviewCues'],
               ties=audit['ties'],unresolved=audit['unknownPixels'])
     if scope:
         ok,buf=cv2.imencode('.png',labels)

@@ -39,6 +39,44 @@ def accepts(fn, *args):
 
 
 class ReplayProofs(TestCase):
+    def test_cue_ink_has_one_placement_and_a_witness_when_unassigned(self):
+        face,stroke,outside=z.Ints('cue_face cue_stroke cue_outside')
+        s=z.Solver()
+        s.add(face>=0,stroke>=0,outside>=0)
+        inside=face+stroke
+        total=inside+outside
+        empty=total==0
+        clipped=z.And(total>0,inside==0)
+        on_line=z.And(inside>0,face==0)
+        hit=face>0
+        for option in (empty,clipped,on_line,hit):
+            self.assertEqual(s.check(option),z.sat)
+        one=z.Sum([z.If(p,1,0) for p in (empty,clipped,on_line,hit)])==1
+        witness=z.Implies(z.And(total>0,face==0),z.Or(stroke>0,outside>0))
+        self.assertEqual(s.check(z.Not(z.And(one,witness,face<=inside,inside<=total))),z.unsat)
+
+    def test_no_face_cue_anchor_survives_tile_seams_and_a_protected_gap(self):
+        # Every subset of seven isolated dots across two 384-row seams.
+        # A scope hole and an excluded border must never be used for an
+        # interior anchor. On a completely external drawing use raw ink.
+        ids=np.zeros((770,3),'i4')
+        ids[:,2]=1
+        domain=np.ones_like(ids,bool)
+        domain[:,0]=False
+        domain[384,1]=False
+        positions=[(0,0),(383,1),(384,1),(385,1),(767,0),(768,1),(769,1)]
+        for mask in product(BITS,repeat=len(positions)):
+            ink=np.zeros_like(ids,'u1')
+            raw=[(y,x) for (y,x),bit in zip(positions,mask) if bit]
+            active=[p for p in raw if domain[p]]
+            for p in raw:ink[p]=255
+            q,items=reg.cue_priority(ids,np.bincount(ids.ravel()),{'proof':ink},np.array([1]),domain=domain)
+            r=items[0]
+            self.assertEqual(q.tolist(),[1])
+            self.assertEqual(r['placement'],'stroke' if active else 'outside' if raw else 'empty')
+            pool=active or raw
+            self.assertEqual(r['anchor'],list(reversed(pool[len(pool)//2])) if pool else None)
+
     def test_mapped_storage_at_every_header_exit(self):
         # Keep tracebacks. Exercise both callers' dtypes, both storage orders,
         # each accepted and rejected geometry and an archive disguised as NPY.

@@ -23,9 +23,15 @@ footer{margin:13px 0 0}small,p{font-size:13px;color:#576e65}hr{border:none;borde
 #lens{display:block;width:min(100%,258px);margin:10px auto 4px;aspect-ratio:1;image-rendering:pixelated;cursor:crosshair;background:#eef2ed;border-radius:7px}
 #lensNote{display:block;text-align:center}button:disabled{cursor:default;opacity:.5}
 #scopeMap{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#cuePanel{padding-top:12px;border-top:1px solid #d7ded9;overflow-wrap:anywhere}
+#cuePanel summary{font-weight:600;cursor:pointer}
+#cuePanel button{display:block;font-size:13px;text-align:left;width:100%;margin:6px 0;overflow-wrap:anywhere}
+#cuePanel small{display:block;color:inherit}
+#pin.cue{border-color:#8f4ca6;background:#944c9a30}
+#signal{overflow-wrap:anywhere}
 @media(max-width:840px){main{grid-template-columns:1fr}#frame{height:45vh;min-height:220px}header{gap:8px}#help{margin-left:0}#save{margin-left:0}}
 </style>
-<header><h1>彩平复核工作台</h1><b>建议稿 · 未审签</b><small id="help">点图选面，或按面积与争议程度逐个核对</small><button id="save">下载已选样本</button></header>
+<header><h1>彩平复核工作台</h1><b>建议稿 · 未审签</b><button id="showCues" class="bad" hidden></button><small id="help">点图选面，或按面积与争议程度逐个核对</small><button id="save">下载已选样本</button></header>
 <main><section>
 <nav><div class="switch"><button id="paint" class="on">材质建议</button><button id="line">分面线</button><button id="effect" hidden>出图效果</button></div>
 <div class="switch"><button id="minus">缩小</button><button id="reset">全图</button><button id="plus">放大</button></div></nav>
@@ -37,6 +43,7 @@ footer{margin:13px 0 0}small,p{font-size:13px;color:#576e65}hr{border:none;borde
 <div id="status"></div><p id="signal"></p><p id="warning" class="bad"></p><label>样本决定<select id="choice"><option value="">未指定</option></select></label>
 <div class="switch"><button id="adopt">采纳建议</button><button id="clear">撤回样本</button></div>
 <p id="count"></p><p id="instructions">下载样本后用 <code>--review</code> 重算。只改选中面时加 <code>--local-from</code> 指向本版目录，保留原样本。面内有多种用途时先补边界。</p>
+<details id="cuePanel" hidden><summary id="cueTitle"></summary><p>提示只用来找位置。落在分界上的线不指认任何一侧的材质。紫圈只定位原线，需重新选面才可改色。</p><div id="cueRows"></div></details>
 <hr><h2>本轮检查</h2><ul id="checks"></ul><small id="detail"></small><p id="conflicts"></p><p id="hints">建议图仅作分类示意。点图或局部放大区按原始像素查询。深灰为边界或范围外，细窄区域可按编号定位。最终效果以 Photoshop 出图为准。</p>
 </aside></main>
 <script>
@@ -108,6 +115,7 @@ function select(id,center=false,where=null){
   const revision=++generation;
   if(!id||!rank.has(id)){pauseSelection('这里是边界或范围外，请重新选面');return}
   current=id;cursor=rank.get(id);
+  $('pin').classList.remove('cue');
   const [x,y,v,area]=row[id];
   $('number').value=id;$('choice').disabled=false;$('clear').disabled=false;
   $('choice').value=known[id]??'';
@@ -180,7 +188,36 @@ async function inspect(x,y,id,n){
   }
   if(n!==generation)return;
   lens.putImageData(image,0,0);focus={ids,left,top};
-  text('lensNote','中心 ('+x+', '+y+') · 橙色为当前面')
+  text('lensNote','中心 ('+x+', '+y+') · '+(id?'橙色为当前面':'未选面，点选有编号的区域'))
+}
+if(data.cues.length){
+  const missing=data.cues.filter(c=>!c.face).length;
+  $('cuePanel').hidden=false;$('cuePanel').open=missing>0;
+  text('cueTitle','提示图层 '+data.cues.length+' 张 · '+missing+' 张未落入面内');
+  if(missing){
+    $('showCues').hidden=false;text('showCues',missing+' 张提示图未命中，查看原因');
+    $('showCues').onclick=()=>{$('cuePanel').open=true;$('cueTitle').focus();$('cuePanel').scrollIntoView({block:'nearest'})}
+  }
+  const notes={empty:'空图层，检查导出通道',outside:'全部在显示范围外，检查图框与配准',stroke:'范围内仅落在分界或无面号处，核对切分线'};
+  for(const cue of data.cues){
+    const b=document.createElement('button'),info=document.createElement('small');
+    b.textContent=cue.name;
+    b.className=cue.face?'':'bad';
+    const label=cue.face?'代表面 '+cue.face+(data.known[cue.face]!=null?' · 生成时已采样':''):notes[cue.placement];
+    info.textContent=label+(cue.inkPixels!=null?'。面内 '+cue.facePixels.toLocaleString()+' / 总计 '+cue.inkPixels.toLocaleString()+' px':'');
+    b.append(info);b.disabled=!cue.face&&!cue.anchor;
+    b.onclick=()=>{
+      if(cue.face){select(cue.face,true);return}
+      const [x,y]=cue.anchor,rev=++generation;
+      pauseSelection(cue.name+' · '+label);
+      $('number').value='';
+      const pin=$('pin');pin.classList.add('cue');pin.hidden=false;
+      pin.style.left=(x+.5)*100/w+'%';pin.style.top=(y+.5)*100/h+'%';
+      pin.scrollIntoView({block:'nearest',inline:'nearest'});
+      inspect(x,y,0,rev).catch(()=>indexError(rev))
+    };
+    $('cueRows').append(b)
+  }
 }
 function pixel(e,width,height){
   const r=e.currentTarget.getBoundingClientRect();

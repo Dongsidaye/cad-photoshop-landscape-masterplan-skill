@@ -233,7 +233,25 @@ def application(root, spec, *, scope_path=None):
     return site,domain,bands,inks,area,key,settings,cues
 
 
-def cue_priority(owners, area, cues, queue, *, urgent=()):
+def cue_anchor(mask, scope, count):
+    """Locate one actual ink pixel, even if a cue never intersects a face."""
+    if not count:
+        return None
+    remaining=count//2
+    for y in range(0,len(mask),384):
+        active=mask[y:y+384]!=0
+        if scope is not None:
+            active &= scope[y:y+384]
+        rows=np.cumsum(np.count_nonzero(active,axis=1),dtype=np.int64)
+        if remaining<int(rows[-1]):
+            row=int(np.searchsorted(rows,remaining,side='right'))
+            offset=remaining-(int(rows[row-1]) if row else 0)
+            return [int(np.flatnonzero(active[row])[offset]),y+row]
+        remaining-=int(rows[-1])
+    raise ValueError('复核提示像素与统计不符')
+
+
+def cue_priority(owners, area, cues, queue, *, urgent=(), domain=None):
     """Ask about one representative per signal, without assigning its class.
 
     Rank by interior ink count times density. Alternate rare and widespread signals; skip
@@ -246,17 +264,29 @@ def cue_priority(owners, area, cues, queue, *, urgent=()):
             and (area[1:]>0).all(), '复核面索引无效')
     require(queue.ndim==1 and queue.dtype.kind in 'iu' and np.all((queue>0)&(queue<n))
             and len(np.unique(queue))==len(queue),'复核队列不完整或重复')
+    require(domain is None or (domain.shape==owners.shape and domain.dtype==np.bool_),'复核提示范围不匹配')
     records=[]
     for name,mask in sorted(cues.items()):
         require(mask.shape==owners.shape and mask.dtype==np.uint8,'复核提示与分面不匹配')
         hits=np.zeros(n,np.int64)
         for y in range(0,len(mask),384):
             r=slice(y,y+384)
-            hits+=np.bincount(owners[r][mask[r]!=0].astype(np.intp,copy=False),minlength=n)
+            active=mask[r]!=0
+            if domain is not None:
+                active &= domain[r]
+            hits+=np.bincount(owners[r][active].astype(np.intp,copy=False),minlength=n)
+        inside=int(hits.sum())
+        total=inside if domain is None else int(np.count_nonzero(mask))
         hits[0]=0
         count=int(np.count_nonzero(hits))
         best=0 if not count else int(np.argmax(hits.astype(float)**2/np.maximum(1,area)))
-        records.append(dict(name=name,touched=count,face=best,pixels=int(hits[best]),digest=fingerprint(mask)))
+        # A stroke can border different uses. Report it without borrowing
+        # either material or promoting a guessed side of the boundary.
+        placement='face' if count else 'stroke' if inside else 'outside' if total else 'empty'
+        anchor=None if count else cue_anchor(mask,domain if inside else None,inside or total)
+        records.append(dict(name=name,touched=count,face=best,pixels=int(hits[best]),digest=fingerprint(mask),
+                            inkPixels=total,inScopePixels=inside,facePixels=int(hits.sum()),
+                            placement=placement,anchor=anchor))
     # Ordering cannot depend on the language or spelling of the layer name.
     spread=sorted({(r['touched'],-r['pixels']/int(area[r['face']]),r['face'])
                    for r in records if r['face']})
@@ -535,7 +565,7 @@ def run(config,out,*,review=None,photoshop=False,exterior=False,local_from=None)
         audit['canonicalEdgePixels']=added
         audit['strokeReplay']=1
         audit['abstainedTies']=int(contested.sum())
-        queue,audit['reviewCues']=cue_priority(owners,stats[:,4],cues,queue,
+        queue,audit['reviewCues']=cue_priority(owners,stats[:,4],cues,queue,domain=domain,
             urgent=audit.get('conflictFaces',[])+audit.get('splitCandidates',[])+audit.get('blockedCadFaces',[]))
         del cues
         hops=spec.get('hops',min(MAX_STROKE_HOPS,max(1,round(10*settings['unit']))))
@@ -831,7 +861,11 @@ def main():
     audit=run(args.config,args.out,review=args.review,photoshop=args.photoshop,local_from=args.local_from)
     fields=('interiorFaces','evidenceFaces','siteFaces','siteEvidence','exteriorFaces','exteriorEvidence',
             'unknownPixels','failed','renderingVerified','releaseReady')
-    print(json.dumps({k:audit[k] for k in fields if k in audit},ensure_ascii=False))
+    summary={k:audit[k] for k in fields if k in audit}
+    inactive={r['name']:r['placement'] for r in audit['reviewCues'] if not r['face']}
+    if inactive:
+        summary['inactiveReviewCues']=inactive
+    print(json.dumps(summary,ensure_ascii=False))
     print((args.out/'review.html').resolve())
 
 

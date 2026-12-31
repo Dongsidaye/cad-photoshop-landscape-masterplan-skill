@@ -53,6 +53,60 @@ def reseal(out):
 
 
 class RegisteredPipeline(TestCase):
+    @settings(max_examples=28,deadline=None)
+    @given(st.integers(4,30),st.integers(1,255),st.integers(1,65535))
+    def test_missing_cues_report_where_ink_went_without_claiming_a_neighbor(self,width,ink,seed):
+        rng=np.random.default_rng(seed)
+        ids=np.repeat(np.array([0,1,0,2,0],dtype='i4')[None,:],width,axis=1).repeat(6,axis=0)
+        domain=np.ones_like(ids,bool)
+        domain[:,:width]=False
+        strokes=((ids==0)&domain).astype('u1')*ink
+        strokes[:,4*width:]=0
+        masks={'outside':(~domain).astype('u1')*ink,'stroke':strokes,'empty':np.zeros_like(strokes),
+               'random':rng.integers(0,2,ids.shape,dtype='u1')*ink}
+        area=np.bincount(ids.ravel())
+        q=np.array([2,1])
+        ranked,records=cue_priority(ids,area,masks,q,domain=domain)
+        control,_=cue_priority(ids,area,{'random':masks['random']},q,domain=domain)
+        np.testing.assert_array_equal(ranked,control)
+        for r in records:
+            m=masks[r['name']]!=0
+            total,inside,direct=[int(np.count_nonzero(a)) for a in (m,m&domain,m&domain&(ids>0))]
+            self.assertEqual((r['inkPixels'],r['inScopePixels'],r['facePixels']),(total,inside,direct))
+            status='face' if direct else 'stroke' if inside else 'outside' if total else 'empty'
+            self.assertEqual(r['placement'],status)
+            self.assertEqual(bool(r['face']),bool(direct))
+            if total and not direct:
+                x,y=r['anchor']
+                self.assertTrue(m[y,x])
+                self.assertEqual(domain[y,x],bool(inside))
+                self.assertEqual(ids[y,x],0)
+            else:self.assertIsNone(r['anchor'])
+
+    @settings(max_examples=6,deadline=None)
+    @given(st.integers(6,16),st.integers(1,240))
+    def test_cue_on_cut_is_reported_even_when_every_pixel_lacks_a_face(self,w,ink):
+        with TemporaryDirectory() as td:
+            root=Path(td)
+            cfg=strip(root,w)
+            first=run(root/'input.json',root/'initial')
+            a=np.zeros((11,3*w+2),np.uint8)
+            a[:,w]=ink
+            np.save(root/'cue.npy',a)
+            name='运动</script>图层'
+            write(root/'input.json',dict(cfg,reviewCues={name:'cue.npy'}))
+            result=run(root/'input.json',root/'next')
+            cue=result['reviewCues'][0]
+            self.assertEqual((cue['face'],cue['placement'],cue['facePixels'],cue['anchor']),(0,'stroke',0,[w,5]))
+            for k in ('owners','source','materialDigest','unknownPixels','releaseReady'):
+                self.assertEqual(first[k],result[k])
+            for k in ('materials.png','disputed.png','ties.png','owners.npy','faces.npz'):
+                self.assertEqual(hash_file(root/'initial'/k),hash_file(root/'next'/k))
+            html=(root/'next/review.html').read_text('utf8')
+            self.assertNotIn(name,html)
+            self.assertIn('"placement":"stroke"',html)
+            self.assertFalse(verify_revision(root/'next')['releaseReady'])
+
     @settings(max_examples=16,deadline=None)
     @given(st.integers(2,17),st.integers(2,17),st.sampled_from(['rgb','bits','size','mask']))
     @example(3,4,'bits')

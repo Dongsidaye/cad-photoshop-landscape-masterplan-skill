@@ -3623,6 +3623,241 @@
           "kind": "exhaustive"
         }
       ]
+    },
+    {
+      "id": "zero-inputs",
+      "title": "答案隔离与图层串入",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "workflow_v3/zero_sample.py",
+        "workflow_v3/cad/plot_roles.py",
+        "tests/test_zero_io.py",
+        "tests/test_zero_sample.py"
+      ],
+      "trigger": "目录混有旧反馈、隐藏排版或中空线。",
+      "impact": "重命名或切换项目后材质变化。",
+      "cause": "通过目录自动发现或模糊匹配读取参考。",
+      "mitigation": "仅接受显式矢量源。隔离可见图层，拒绝光栅底图并先保存预测。",
+      "invariant": "外部样本、未知线、隐藏层和图纸名称不改变相同有效墨迹的归属。",
+      "counterexample": "放入无效样本文件，在未知层涂满矩形。",
+      "limit": "CAD 自带精确同名但语义错误的图元仍可能误导。",
+      "properties": [
+        "test_zero_io.IsolatedPlot.test_unrecognized_layers_and_sibling_answers_are_inert",
+        "test_zero_sample.RawCad.test_ambiguous_layers",
+        "test_zero_sample.RawCad.test_stray_ink"
+      ],
+      "proofs": [
+        {
+          "test": "test_zero_proofs.Contracts.test_evidence_union",
+          "kind": "exhaustive",
+          "scope": "遍历 256² 种墨迹对，验证同类合并次序和重复性。"
+        },
+        {
+          "test": "test_zero_proofs.Contracts.test_superposition_cannot_reveal_intent",
+          "kind": "counterexample",
+          "scope": "水池边线与草坪边界可以具有完全相同的单色合并图。"
+        }
+      ]
+    },
+    {
+      "id": "zero-scope",
+      "title": "地块开口、绿化缺层与越界",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "workflow_v3/studio/zero.py",
+        "workflow_v3/studio/surfaces.py",
+        "tests/test_zero_sample.py"
+      ],
+      "trigger": "红线虚断或缺少草坪层。",
+      "impact": "住宅余地整片漏填或背景扩张。",
+      "cause": "误用有无草坪图层代替范围证据。",
+      "mitigation": "最小半径闭合，先检验围合及住宅语境，推断绿化仍标为待核。",
+      "invariant": "常规面不接纳贴边背景，未决区不作传色通道。",
+      "counterexample": "红线每隔一段擦除十个像素，同时删除草坪层。",
+      "limit": "虚线跨距和轮廓比例超出窗口时须人工确认。",
+      "properties": [
+        "test_zero_sample.RawCad.test_open_redline_seal",
+        "test_zero_sample.RawCad.test_dashed_site_no_grass_role",
+        "test_zero_sample.RawCad.test_open_margin",
+        "test_zero_sample.RawCad.test_cad_only"
+      ],
+      "proofs": [
+        {
+          "test": "test_zero_proofs.Contracts.test_connected_exterior_never_becomes_a_closed_face",
+          "kind": "exhaustive",
+          "scope": "遍历 512 张 3×3 掩膜，对照四邻域边界可达性。"
+        },
+        {
+          "test": "test_zero_proofs.Contracts.test_abstention_is_not_a_bridge",
+          "kind": "exhaustive",
+          "scope": "七格单行、五种屏障位置、零至六步传播。"
+        }
+      ]
+    },
+    {
+      "id": "zero-road",
+      "title": "截断道路、双重边界与图外空白",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "workflow_v3/studio/zero.py",
+        "tests/test_zero_context.py",
+        "tests/test_zero_sample.py"
+      ],
+      "trigger": "图框截断路缘或两层用地线包围建筑核心。",
+      "impact": "市政环道被填绿，或把白纸视为道路。",
+      "cause": "只用连通面积，缺少开口和轮廓关系。",
+      "mitigation": "另判路口和外环，需路缘支持并保护绿化。",
+      "invariant": "单独现状线不能扩张地面，缺少独立建筑核心时不走外环分支。",
+      "counterexample": "同画幅删除图框或将最外沿改为草灌线。",
+      "limit": "有相似几何的绿色退界仍可能误填，推断外环始终待核。",
+      "properties": [
+        "test_zero_sample.RawCad.test_clipped_corridor_and_context",
+        "test_zero_context.Context.test_ring_requires_separate_core_and_preserves_green",
+        "test_zero_context.Context.test_context_is_not_a_ground_label"
+      ],
+      "proofs": [
+        {
+          "test": "test_zero_proofs.Contracts.test_perimeter_requires_several_mouths",
+          "kind": "symbolic",
+          "scope": "开口数不超过接触边数，推导各分支的必要条件。"
+        },
+        {
+          "test": "test_zero_proofs.Contracts.test_superposition_cannot_reveal_intent",
+          "kind": "counterexample",
+          "scope": "水池边线与草坪边界可以具有完全相同的单色合并图。"
+        }
+      ]
+    },
+    {
+      "id": "zero-facade",
+      "title": "首层缺墨与宅前绿带串色",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "workflow_v3/studio/zero.py",
+        "tests/test_zero_context.py",
+        "tests/test_zero_sample.py"
+      ],
+      "trigger": "首层不全或缺少独立建筑轮廓。",
+      "impact": "楼身被涂绿或铺地跨立面连通。",
+      "cause": "把首层空白当成庭院，忽略道路在立面处终止。",
+      "mitigation": "已有建筑白底只提示疑点，无轮廓时仅用闭合首层外缘辅助分区。",
+      "invariant": "疑似庭院不能自动抠除已有建筑。",
+      "counterexample": "上下游两段短路缘线止于同一个封闭房间。",
+      "limit": "非闭合首层与建筑前庭仍有歧义。",
+      "properties": [
+        "test_zero_sample.RawCad.test_floor_and_front_garden",
+        "test_zero_context.Context.test_paths_end_at_floor_only_facade"
+      ],
+      "proofs": [
+        {
+          "test": "test_zero_proofs.Contracts.test_recovering_a_facade_from_absence_is_underdetermined",
+          "kind": "counterexample",
+          "scope": "同一空墨观察可以是庭院或漏画建筑，确定性分类不能同时正确。"
+        },
+        {
+          "test": "test_zero_proofs.Contracts.test_water_and_floor_priority",
+          "kind": "symbolic",
+          "scope": "单像素首层补白和水岸修正的前后条件，不含最后裁框。"
+        }
+      ]
+    },
+    {
+      "id": "zero-water",
+      "title": "水岸缺口与图案错误扩散",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "workflow_v3/studio/zero.py",
+        "tests/test_zero_sample.py"
+      ],
+      "trigger": "水景跨层闭合或场地局部有图案。",
+      "impact": "池底漏填，或图案吞掉整片花园。",
+      "cause": "单层闭合和全域投票缺少局部范围检验。",
+      "mitigation": "第二次分区检查岸线，保护既有铺装和建筑，限制运动图案覆盖范围。",
+      "invariant": "水岸修正不改白纸、建筑、已有水面或受保护材质。",
+      "counterexample": "断开的池岸叠加池内细线，另在花园角落绘制跑道图案。",
+      "limit": "形似池岸的墙体、碎石和图案须复核。",
+      "properties": [
+        "test_zero_sample.RawCad.test_interrupted_pool_rim",
+        "test_zero_sample.RawCad.test_pool_composite_closure",
+        "test_zero_sample.RawCad.test_water_ornament_preserves_basin",
+        "test_zero_sample.RawCad.test_local_track_does_not_swallow_garden"
+      ],
+      "proofs": [
+        {
+          "test": "test_zero_proofs.Contracts.test_water_and_floor_priority",
+          "kind": "symbolic",
+          "scope": "单像素首层补白和水岸修正的前后条件，不含最后裁框。"
+        },
+        {
+          "test": "test_zero_proofs.Contracts.test_sports_support_bound",
+          "kind": "symbolic",
+          "scope": "方形邻域并集上界和六成支撑条件，整数精确算术。"
+        }
+      ]
+    },
+    {
+      "id": "zero-xref",
+      "title": "外参丢失、错位与隐藏层复活",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "workflow_v3/cad/zero_vectors.py",
+        "tests/test_zero_context.py",
+        "tests/test_zero_vectors.py"
+      ],
+      "trigger": "主图引用建筑专业图，部分图元缺图层表。",
+      "impact": "建筑、外围道路缺失或读到主图关闭的线。",
+      "cause": "漏掉基点或仅遍历外参图层表过滤。",
+      "mitigation": "显式匹配唯一可见插入，先注入主图关闭状态再遍历。",
+      "invariant": "基点与几何同步移动不改变落点，隐藏覆盖不被隐式层绕过。",
+      "counterexample": "关闭外参草坪层并删除引用图中的对应层表项。",
+      "limit": "拒绝裁剪、嵌套和阵列。文件同名且范围相交仍不能证明版次一致。",
+      "properties": [
+        "test_zero_context.Context.test_xref_placement_and_visibility",
+        "test_zero_context.Context.test_ambiguous_and_detached_reference_rejected",
+        "test_zero_vectors.NativeZeroVectorProperties.test_wcs_translation_and_uniform_units_preserve_ink"
+      ],
+      "proofs": [
+        {
+          "test": "test_zero_proofs.Contracts.test_xref_translation",
+          "kind": "symbolic",
+          "scope": "实数仿射变换中基点与几何同步平移，不涉及像素取整。"
+        }
+      ]
+    },
+    {
+      "id": "zero-frame",
+      "title": "同纸异框叠加与错误回放",
+      "status": "mitigated",
+      "scope": "data",
+      "sources": [
+        "workflow_v3/zero_sample.py",
+        "workflow_v3/cad/plot_roles.py",
+        "tests/test_zero_io.py"
+      ],
+      "trigger": "补图视口偏移，或预测后文件变化。",
+      "impact": "整片错位且误以为是同版。",
+      "cause": "只核对纸型或仅依赖目录。",
+      "mitigation": "检查页框、可见边框和照录文件摘要。",
+      "invariant": "异框组合不发布，单项篡改不能直接通过回放。",
+      "counterexample": "平移补图内的框线或追加一个字节到材质图。",
+      "limit": "相同框内的局部平移不可由纸型识别。摘要不保证来源真实性。",
+      "properties": [
+        "test_zero_io.IsolatedPlot.test_same_paper_different_frame_is_rejected",
+        "test_zero_io.IsolatedPlot.test_reject_changed_proposal"
+      ],
+      "proofs": [
+        {
+          "test": "test_zero_proofs.Contracts.test_superposition_cannot_reveal_intent",
+          "kind": "counterexample",
+          "scope": "水池边线与草坪边界可以具有完全相同的单色合并图。"
+        }
+      ]
     }
   ],
   "supporting_models": [

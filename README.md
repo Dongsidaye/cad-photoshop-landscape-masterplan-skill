@@ -15,6 +15,18 @@
 
 > **快速导航**　[一、项目局部](#项目局部) · [二、选择入口](#选择入口) · [三、安装到智能助手](#安装到智能助手) · [四、庭院示例](#庭院示例) · [五、材质复核](#材质复核) · [六、分层出图](#分层出图) · [七、A1 魔棒流程](#a1-魔棒流程) · [八、仓库导航](#仓库导航) · **[Skill 执行说明](SKILL.md)**
 
+## 新项目从 CAD 零样本初判开始
+
+准备 DWG、DXF 或同框分层矢量 PDF 即可。程序只从当前 CAD 判断材质，先保存预测，再独立应用 Photoshop 样式。看图时请先检查外围道路、建筑首层、绿带和水岸。
+
+~~~powershell
+python -m pip install -r workflow_v3/requirements.txt
+python -B -X utf8 workflow_v3/zero_sample.py "总平.dwg" --xref "建筑底图.dwg" --out "输出/初判" --compare
+python -B -X utf8 workflow_v3/zero_sample.py --verify "输出/初判"
+~~~
+
+没有外参时去掉 `--xref`。打开 `preview.png` 看初判，`review.png` 的白色标出需复核位置。命令、边界情况和分层导出见[零样本工作流](workflow_v3/README.md#新项目零样本初判)。逐面校准保留为独立入口。
+
 ## 项目局部
 
 ![住宅巷道局部，灰色铺装穿过十字路口，深绿灌木带沿着转角和白色门头展开](docs/images/site-lane.png)
@@ -53,6 +65,7 @@
 
 | 手头有什么 | 建议从哪里开始 | 需要的软件或资料 | 可以得到什么 |
 | --- | --- | --- | --- |
+| 陌生项目，只有 CAD 或分层 PDF | [零样本初判](workflow_v3/README.md#新项目零样本初判) | Python，直接读 DWG 时还需要 AutoCAD Core Console | 材质、线稿、待核图、证据清单、可选 PSD |
 | 刚下载仓库，想看一次完整的材质复核 | [庭院示例](#庭院示例) | Python 和 V3 依赖 | 虚构 DXF、预览、分区与通路检查结果 |
 | 想点选纠错、校准本项目，或有已配准的分层线稿 | [逐面复核](#逐面复核) | Python 与本项目图例，出图另配本地样式和 Photoshop | 离线复核页、可复用样本、争议蒙版、可选分层 PSD |
 | 有自己的 DXF 或 DWG，想查漏填、错色 | [V3 材质复核](#材质复核) | Python。直接读 DWG 还需 AutoCAD Core Console | 对象、材质蒙版、预览和审查记录 |

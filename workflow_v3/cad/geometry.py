@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from math import atan2, ceil, degrees, hypot, isfinite
 
-from ezdxf import bbox, path
+from ezdxf import bbox, path, transform
 from ezdxf.lldxf.const import DXFError
 from ezdxf.math import Matrix44, Vec3
 from ezdxf.xclip import XClip
@@ -62,7 +62,7 @@ def layer_state(doc):
 
 
 def model_entities(entities, layers, omitted, prefix=(), parent_layer="0",
-                   parent_enabled=True, matrix=None, block_names=()):
+                   parent_enabled=True, matrix=None, block_names=(), *, omit_invisible=False):
     """Yield leaves with their original handles and composed WCS transforms."""
     for index, entity in enumerate(entities):
         handle = entity.dxf.handle or str(index)
@@ -77,6 +77,10 @@ def model_entities(entities, layers, omitted, prefix=(), parent_layer="0",
         })
         layer = record["name"]
         invisible = entity.dxf.get("invisible", 0) or (entity_type == "ATTRIB" and entity.is_invisible)
+        # DXF 60 belongs to the entity, not its layer. Skip an invisible
+        # INSERT before expanding it, but keep disabled leaves in export.
+        if omit_invisible and invisible:
+            continue
         enabled = parent_enabled and record["enabled"] and not invisible
 
         if entity_type != "INSERT":
@@ -110,12 +114,12 @@ def model_entities(entities, layers, omitted, prefix=(), parent_layer="0",
                 instance_matrix = Matrix44.chain(instance_matrix, matrix)
             yield from model_entities(
                 block, layers, omitted, instance_id, layer, enabled,
-                instance_matrix, (*block_names, name),
+                instance_matrix, (*block_names, name), omit_invisible=omit_invisible,
             )
             # A reference's attached attributes already use placement coordinates.
             yield from model_entities(
                 instance.attribs, layers, omitted, (*instance_id, "attributes"), layer, enabled, matrix,
-                block_names,
+                block_names, omit_invisible=omit_invisible,
             )
 
 
@@ -125,11 +129,24 @@ def transformed_points(entity_path, matrix, tolerance):
     return list(entity_path.flattening(tolerance, segments=4))
 
 
+def visible_geometry(doc, layers):
+    """Apply the same visibility and composed WCS transforms as the export."""
+    for entity, _, _, enabled, matrix in model_entities(
+            doc.modelspace(), layers, Counter(), omit_invisible=True):
+        if enabled:
+            if matrix is None:
+                yield entity
+            else:
+                _, copies = transform.copies([entity], matrix)
+                yield from copies
+
+
 def find_frame(doc, layers, width, requested_layer):
     candidates = (requested_layer,) if requested_layer else FRAME_LAYERS
     lookup = {value.casefold(): index for index, value in enumerate(candidates)}
     best = None
-    for entity, identifiers, layer, _, matrix in model_entities(doc.modelspace(), layers, Counter()):
+    for entity, identifiers, layer, enabled, matrix in model_entities(
+            doc.modelspace(), layers, Counter(), omit_invisible=True):
         match = lookup.get(layer.casefold())
         if match is None or entity.dxftype() not in {"LWPOLYLINE", "POLYLINE"}:
             continue
@@ -152,16 +169,16 @@ def find_frame(doc, layers, width, requested_layer):
         origin = min(vertices, key=lambda point: point.dot(right) + point.dot(down))
         wcs_width = max((point - origin).dot(right) for point in vertices)
         wcs_height = max((point - origin).dot(down) for point in vertices)
-        score = (-match, wcs_width * wcs_height)
+        # A deliberately switched-off registration layer may be the only
+        # frame. For the same name prefer a live instance before comparing area.
+        score = (-match, enabled, wcs_width * wcs_height)
         if best is None or score > best[0]:
             best = (score, origin, right, down, wcs_width, wcs_height, layer, "/".join(identifiers))
 
     if best is None:
         if requested_layer:
             raise ValueError(f"No closed rectangular model-space frame on layer {requested_layer!r}")
-        bounds = bbox.extents(entity for entity in doc.modelspace()
-                              if layers.get(entity.dxf.layer.casefold(), {}).get("enabled", True)
-                              and not entity.dxf.get("invisible", 0))
+        bounds = bbox.extents(visible_geometry(doc, layers))
         if not bounds.has_data or min(bounds.size.x, bounds.size.y) <= 0:
             raise ValueError("Drawing has no model-space area for a canvas")
         origin = Vec3(bounds.extmin.x, bounds.extmax.y)

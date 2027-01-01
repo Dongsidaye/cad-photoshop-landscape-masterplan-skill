@@ -38,6 +38,8 @@ python -X utf8 -B registered.py --verify "$case\second"
 
 **矢量图。** 单独确认图框和地块边界，在 `mapping` 中使用原始图层全名。DXF 可直接读，DWG 走本机 Core Console，`drawing` 也可指向 [提取器](cad/extract.py) 的 JSON。设定的 `width` 与现有提取结果必须相同。
 
+检查取框结果中的 `frame_entity`、原点与比例。指定图框层时，隐藏实体及隐藏块内的矩形不参与选框。同一名称优先启用的实例，再按面积选取。制图时关闭或冻结的唯一注册框仍可用于定位。若同层有多个启用的图框，应先在项目副本中明确要用的那一幅。曾使用隐藏框的旧 JSON 需要从源图重新提取，不能沿用旧样本坐标。
+
 直接读取 DWG 时每次转换使用独立配置。提取器先记录源图和配套 DXF 的摘要，写好临时几何后再查一次，输入发生变化就保留原有 JSON。新转换记录使用 `autocad_dxfout` 或 `autocad_audit_copy_dxfout` 表示处理步骤，避免把其他版本一律写成 2024。详见[合成图复验](../tests/VERIFICATION.md#可选的真实-autocad-验收)和[不变量与反例](../tests/INVARIANTS.md)。
 
 ~~~json

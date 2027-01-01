@@ -57,6 +57,44 @@ def ground_at(roles, *points):
 
 
 class RenderProofs(unittest.TestCase):
+    def test_a_hidden_or_disabled_competitor_cannot_displace_a_live_frame(self):
+        # Same layer priority. The incumbent is enabled. An ancestor's hidden
+        # state excludes descendants even if their own DXF flag is zero.
+        leaf, ancestor, layer, parent = z.Bools('leaf_hidden ancestor_hidden layer_on parent_on')
+        live_area, candidate_area = z.Reals('live_area candidate_area')
+        s = z.Solver()
+        s.add(live_area > 0, candidate_area > 0)
+        eligible = z.Not(z.Or(leaf, ancestor))
+        enabled = z.And(layer, parent)
+        better = z.And(eligible, enabled, candidate_area > live_area)
+        unavailable = z.Or(leaf, ancestor, z.Not(layer), z.Not(parent))
+        self.assertEqual(s.check(better), z.sat)
+        self.assertEqual(s.check(unavailable, candidate_area > live_area), z.sat)
+        self.assertEqual(s.check(unavailable, better), z.unsat)
+        # Turning off a layer alone cannot erase the sole registration frame.
+        self.assertEqual(s.check(eligible, z.Not(layer)), z.sat)
+        self.assertEqual(s.check(eligible, ancestor), z.unsat)
+
+    def test_hidden_children_cannot_enlarge_an_unframed_canvas(self):
+        # Enumerate every pair of visibility flags along both branches and
+        # original/transformed placements. The live diagonal fixes the bounds.
+        import ezdxf
+        from cad.geometry import find_frame, layer_state
+        for left, parent_hidden, child_hidden, child_off, offset in product(
+                (False,True), (False,True), (False,True), (False,True), (-5,3)):
+            doc=ezdxf.new()
+            layer=doc.layers.add('leaf')
+            if child_off:layer.off()
+            model=doc.modelspace()
+            model.add_line((offset,0),(offset+10,10))
+            block=doc.blocks.new('box')
+            block.add_line((0,0),(10,10),dxfattribs={'layer':'leaf','invisible':int(child_hidden)})
+            model.add_blockref('box',(offset+(-10 if left else 10),0),dxfattribs={'invisible':int(parent_hidden)})
+            frame=find_frame(doc,layer_state(doc),100,None)
+            admitted=not (parent_hidden or child_hidden or child_off)
+            self.assertEqual(frame.height,50 if admitted else 100)
+            self.assertEqual(frame.origin.x,offset-10*int(admitted and left))
+
     def test_each_bed_can_fail_before_any_mutation_and_retry_matches_fresh_input(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

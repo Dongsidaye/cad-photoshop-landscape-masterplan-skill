@@ -101,6 +101,11 @@ def make_paving(dxf):
     def rect(layer,x,y,w,h):
         space.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h)],close=True,dxfattribs={'layer':layer})
     rect('0000-tukuang',0,0,10000,6000)
+    # Entity visibility survives layer thawing in a real saved DWG.
+    hidden={'layer':'0000-tukuang','invisible':1}
+    space.add_lwpolyline([(-1100,-1000),(23000,-1000),(23000,14500),(-1100,14500)],
+                         close=True,dxfattribs=hidden)
+    space.add_circle((-1500,500),400,dxfattribs=hidden)
     rect('无关部件',300,300,9400,5000)
     rect('隐蔽灌木',300,5100,600,600)
     rect('冻结草坪',2800,5100,600,600)
@@ -156,10 +161,11 @@ def check_paving(folder,exe):
     drawing=to_dwg(dxf,exe)
     before=sha256_file(drawing)
     path,info=inspect(drawing,exe)
-    check(info['frame']==[0,0,10000,6000],'A layout frame changed the model-space window')
+    check(info['frame']==[0,0,10000,6000],'A layout or hidden entity changed the model-space window')
     check(sorted(h['pattern'] for h in info['hatches'])==['ANSI31','ANSI32','SOLID'],
           'A legend or outside-frame style entered the paving evidence')
     per_layer={d['name']:d for d in info['layer_details']}
+    check(per_layer['0000-tukuang']['entity_count']==3,'The hidden model-space controls were not saved')
     for name,n in [('隐蔽灌木',1),('冻结草坪',1),('三色铺装',4),('无关部件',1)]:
         check(per_layer[name]['frame_entity_count']==n,'Wrong in-frame count: '+name)
     check(per_layer['冻结草坪']['flags']&1 and per_layer['三色铺装']['flags']&4,
@@ -190,6 +196,7 @@ def check_paving(folder,exe):
         reports[key]=report
     check(sha256_file(drawing)==before,'Native plotting modified the source DWG')
     return dict(master=master, split=reports, originalFlags=True, outsideExcluded=True, layoutExcluded=True,
+                hiddenFramesExcluded=True, modelFrameEntities=per_layer['0000-tukuang']['entity_count'],
                 modelFrame=info['frame'], inFrameStyles=sorted(h['pattern'] for h in info['hatches']), unchanged=True)
 
 

@@ -28,22 +28,29 @@
     (setq chars (cons ch chars)))
   (list (cons 8 (vl-list->string (reverse chars))) (cons 410 "Model")))
 
-(defun cpv2-frame-bounds (layer-name / ss index data item code bounds center radius)
+(defun cpv2-frame-entity (data bounds / item code center radius)
+  (foreach item data
+    (setq code (car item))
+    (if (or (= code 10) (= code 11))
+      (setq bounds (cpv2-update-point (cdr item) bounds))))
+  (if (= (cdr (assoc 0 data)) "CIRCLE")
+    (progn
+      (setq center (cdr (assoc 10 data)) radius (cdr (assoc 40 data)))
+      (setq bounds (cpv2-update-point (list (- (car center) radius) (- (cadr center) radius)) bounds))
+      (setq bounds (cpv2-update-point (list (+ (car center) radius) (+ (cadr center) radius)) bounds))))
+  bounds)
+
+(defun cpv2-frame-bounds (layer-name / ss index data bounds)
   (setq ss (ssget "_X" (cpv2-model-filter layer-name)))
   (if (not ss) nil
     (progn
       (setq index 0 bounds nil)
       (repeat (sslength ss)
         (setq data (entget (ssname ss (float index))))
-        (foreach item data
-          (setq code (car item))
-          (if (or (= code 10) (= code 11))
-            (setq bounds (cpv2-update-point (cdr item) bounds))))
-        (if (= (cdr (assoc 0 data)) "CIRCLE")
-          (progn
-            (setq center (cdr (assoc 10 data)) radius (cdr (assoc 40 data)))
-            (setq bounds (cpv2-update-point (list (- (car center) radius) (- (cadr center) radius)) bounds))
-            (setq bounds (cpv2-update-point (list (+ (car center) radius) (+ (cadr center) radius)) bounds))))
+        ;; Thawing the registration layer does not unhide individual entities.
+        ;; Group 60 defaults to visible when absent.
+        (if (not (equal (cdr (assoc 60 data)) 1))
+          (setq bounds (cpv2-frame-entity data bounds)))
         (setq index (1+ index)))
       bounds)))
 

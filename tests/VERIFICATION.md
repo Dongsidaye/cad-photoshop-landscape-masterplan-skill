@@ -10,13 +10,16 @@
 | 首版通用流程 `a304af7` | 10,364 | 6,142 |
 | 局部改判、事后评估和补色重放 `d90f1ca` | 10,827 | 6,769 |
 | 原生分层核验、输入保护与逐项模型登记 `0c3e732` | 11,052 | 10,008 |
-| 定位空提示、范围外及仅覆盖分界的线索 | 11,123 | 10,100 |
+| 提示层诊断与定位 9e45676 | 11,123 | 10,100 |
+| 排除实体隐藏的图框和块内不可见几何 | 11,147 | 10,245 |
 
 统计扩展名为 .py、.jsx、.lsp、.cmd、.js、.html、.css，忽略大小写。测试目录和 `workflow_v3/test_v3.py` 计入右列。历史优化中超过 100 倍的结果限于指定三灰铺装测试。端到端的庭院示例只测到 1.09 倍。补色重放会增加离线核验成本。
 
 验收分开报告三个层次。用 [缺陷台账](REGRESSIONS.md) 核对属性与历史触发条件，用 [形式命题与反例](INVARIANTS.md) 明确成立条件，再用全新目录安装并重算不同项目。历史复验中，35 个点位、17 条通路、56 个受保护门头和 42 个文件仍与原版吻合。输出和审批状态各自保留。此处的复算不构成新图识别率承诺。
 
 ## 可选的真实 AutoCAD 验收
+
+组码 60 记录实体的可见性，0 表示可见、1 表示隐藏。图层状态与实体状态需要分别判断。参阅 Autodesk [对象筛选组码](https://help.autodesk.com/view/OARX/2026/ENU/?guid=GUID-6026DE9A-DC00-46D2-938A-6EDCD8670578)和 [ssget 数据库选择范围](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-AutoLISP-Reference/files/GUID-0F37CC5E-1559-4011-B8CF-A3BA0973B2C3.htm)。合成试验保留三个图框层模型对象，其中两个隐藏。期望窗口是 10,000 × 6,000，排除框外的 ANSI34。
 
 在装有 Core Console、DWG To PDF.pc3 和 monochrome.ctb 的 Windows 设备上，从代码包根目录运行 [合成图验证脚本](native_console.py)。选择一个尚不存在的目录。需要指定版本时追加 `--accoreconsole` 和可执行文件路径。
 
@@ -26,7 +29,7 @@ python -B -X utf8 tests/native_console.py ".\原生打印 验收"
 ~~~
 
 1. 生成四庭院 DXF，在副本上另存 DWG，读取模型图框和图层计数。对比两条入口的归属、材质、显示、争议、等距及未决六份文件，并分别检查点位和通路。路径含中文和空格。
-2. 另一张合成图带同层布局图框、布局填充图例、模型框外样块、同层非填充线、关闭的灌木、冻结的草坪和锁定的铺装。只接受模型图框内三种样式。检查 A1 主图和三张分图的页数、纸张和图层，在 72 dpi 下逐像素比较对应格的灰度，并排查其他格和内部区域的多余墨点。
+2. 另一张合成图带同层布局图框、模型空间内隐藏的同层矩形和圆、布局填充图例、模型框外样块、同层非填充线、关闭的灌木、冻结的草坪和锁定的铺装。只接受模型图框内三种样式。检查 A1 主图和三张分图的页数、纸张和图层，在 72 dpi 下逐像素比较对应格的灰度，并排查其他格和内部区域的多余墨点。
 3. 同时看到两项 OK 后，检查 `native-results.json` 的两组回执、源图摘要检查和每张分图的 `grayDifference`。故障会留下当前试验目录，另选新目录重跑。此测试不启动 Photoshop，不验证其他设备的字体、外参、打印样式、竖向纸张或真实项目分类。
 
 检查代码参考 Autodesk 对[选择集过滤](https://help.autodesk.com/cloudhelp/2024/ESP/AutoCAD-LT-AutoLISP/files/GUID-7BE77062-C359-4D01-915B-69CF672C653B.htm)和[图层标志](https://help.autodesk.com/cloudhelp/2020/ENU/AutoCAD-DXF/files/GUID-D94802B0-8BE8-4AC9-8054-17197688AFDB.htm)的定义。选择集索引使用实数，避免超过 32,767 后的整数限制，见 [ssname](https://help.autodesk.com/cloudhelp/2015/CHS/AutoCAD-AutoLISP/files/GUID-EFB83751-9AC5-4C52-AD3D-D971BC560C15.htm)。

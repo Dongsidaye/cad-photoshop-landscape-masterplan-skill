@@ -21,7 +21,7 @@ LISP_DIRECTORY = Path(__file__).resolve().parent
 # Digests of the released helpers after CRLF normalization. Update deliberately
 # with the corresponding bundled source change.
 LISP_DIGESTS = {
-    "inspect_dwg.lsp": "8c79fcb36b295a3ab30287c4ef819cf4ec8b17daf89495cd8c9325f70be32083",
+    "inspect_dwg.lsp": "518c253bc12b671af205cdb7dfe683bb10fdb7b1b28f3d3ea15bcd2ad8cec0b9",
     "prepare_plot.lsp": "d5d903ed7459c3640ecb5e2cfa615ff6f20e04775b6deb5274d9b70d2fb8fa63",
     "plot_hard_hatches.lsp": "dc960db2903b80242a5d2fdf06e9358277ac1c90034b2651244bd7f77b67e8a7",
 }

@@ -3565,6 +3565,64 @@
           "kind": "exhaustive"
         }
       ]
+    },
+    {
+      "id": "hidden-frame-registration",
+      "title": "隐藏旧图框挤掉当前窗口，框外铺装混入分类",
+      "status": "fixed",
+      "scope": "mixed",
+      "sources": [
+        "git:005fe65",
+        "git:9e45676",
+        "worktree"
+      ],
+      "trigger": "同层另有更大的不可见矩形，或命名框位于被隐藏的父块内。另一种情况是冻结块内的旧图框与有效同名图框竞争。",
+      "impact": "图幅尺寸看似正常，坐标与比例却移动。材质和通路同时错位，原生扫描可能多出第四种铺装。",
+      "cause": "V3 只比层名优先级和面积。A1 扫描在副本中解冻图层后，把所有同层模型对象都计入窗口，未分开处理实体可见性。",
+      "mitigation": "V3 在命名选框时排除隐藏的实体和整个隐藏块分支。同名优先选启用的实例，再比较面积。只关层的注册框仍可作定位。A1 对模型图框先排除组码 60 为 1 的对象，再累计端点和圆的外接范围。",
+      "invariant": "同名候选中已有可用且启用的合法图框时，加入不可见或停用的更大旧实例不能改变窗口。仅关闭图层不等于删除配准依据。",
+      "counterexample": "合成四庭院添加长宽各三倍的隐藏矩形，旧版有 2,411,461 个材质像素改变，六项检查全部失败。原生试验在模型图框层添加隐藏矩形后，框外 ANSI34 进入三灰统计。",
+      "limit": "明确框层优先于自动别名。多个启用的同名框仍按面积取大，等面积按出现顺序。A1 统计模型层上的顶层对象，和 V3 展开嵌套块的范围不同。两条入口仍须核实图框。离线测试校核 AutoLISP 条件，另有原生打印试验。",
+      "properties": [
+        "test_cad_scale.FrameVisibility.test_entity_and_ancestor_visibility_survive_dxf_roundtrip",
+        "test_cad_scale.FrameVisibility.test_enabled_frame_wins_and_standalone_drafting_frame_survives",
+        "test_console_proofs.ConsoleProofs.test_frame_bounds_skip_hidden_entities_without_requiring_a_visibility_code"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_a_hidden_or_disabled_competitor_cannot_displace_a_live_frame",
+          "scope": "相同层名、双方面积为正，已有启用的注册框。对实体、祖先及图层的状态建立候选次序，证明隐藏或停用的竞争者不可能胜出，同时给出仅按面积比较的反例。",
+          "kind": "symbolic"
+        }
+      ]
+    },
+    {
+      "id": "nested-unframed-extents",
+      "title": "无指定图框时，块内隐藏对象扩大了可见范围",
+      "status": "fixed",
+      "scope": "data",
+      "sources": [
+        "git:005fe65",
+        "git:9e45676",
+        "worktree"
+      ],
+      "trigger": "直接提取模型且没有指定图框。可见的块里还有关闭图层上的子线或隐藏子块。",
+      "impact": "一个远处的不可见构件足以把地块挤到角落，引入错误的像素尺度和宽高比。",
+      "cause": "范围回退只过滤顶层对象，包围盒计算再次自行展开块，和导出时的叶对象可见性不同。",
+      "mitigation": "复用模型遍历与层级可见性，只将启用叶对象变换到世界坐标后计算范围。显式指定但缺失的图框仍报错。",
+      "invariant": "没有任何命名框时，受支持的可见叶几何与其变换不变，添加隐藏或停用的子对象不能扩大模型包围盒。",
+      "counterexample": "在含有 10 × 5 对角线的块内放一条终点为 (182,193) 的隐藏直线，取宽 100。旧版得到高 107，移除隐藏线后为 50。",
+      "limit": "限定于可展开并可变换的几何。未解析外参、剪裁、代理实体或多幅没有明确图框的图纸仍需检查。该范围回退不用于替代生产项目的明确图框。",
+      "properties": [
+        "test_cad_scale.FrameVisibility.test_visible_extents_expand_insert_leaves_under_their_actual_transform"
+      ],
+      "proofs": [
+        {
+          "test": "test_v3_render_proofs.RenderProofs.test_hidden_children_cannot_enlarge_an_unframed_canvas",
+          "scope": "对两种块位置、两种平移以及父级隐藏、子级隐藏、子层关闭的 8 种组合逐一构造模型。32 例均核对实际画布原点和高度。",
+          "kind": "exhaustive"
+        }
+      ]
     }
   ],
   "supporting_models": [

@@ -44,6 +44,23 @@ def log_prepared(script,ready=True,separated=True):
 
 
 class ConsoleProofs(TestCase):
+    @settings(max_examples=32,deadline=None)
+    @given(st.lists(st.tuples(st.integers(-999,999),st.sampled_from([None,0,1])),
+                    min_size=1,max_size=24))
+    def test_frame_bounds_skip_hidden_entities_without_requiring_a_visibility_code(self, seq):
+        # Extract the actual group/value used by the bundled AutoLISP guard.
+        # Real execution of both rectangles and circles is in native_console.py.
+        src=(_common.LISP_DIRECTORY/'inspect_dwg.lsp').read_text('utf8')
+        fn=src.split('(defun cpv2-frame-bounds ',1)[1].split('(defun ',1)[0]
+        rule=re.search(r'\(if\s+\(not\s+\(equal\s+\(cdr\s+\(assoc\s+(\d+)\s+data\)\)\s+(\d+)\)\)\s+\(setq bounds \(cpv2-frame-entity data bounds\)\)\)',fn)
+        self.assertIsNotNone(rule)
+        self.assertEqual(fn.count('cpv2-frame-entity'),1)
+        self.assertNotIn('cpv2-update-point',fn)
+        code,hidden=map(int,rule.groups())
+        objects=[{10:x,62:1,**({60:v} if v is not None else {})} for x,v in seq]
+        kept=[r[10] for r in objects if r.get(code)!=hidden]
+        self.assertEqual(kept,[x for x,v in seq if v!=1])
+
     def test_a_nonempty_file_is_not_a_layer_isolation_receipt(self):
         from itertools import product
         with TemporaryDirectory() as td:
